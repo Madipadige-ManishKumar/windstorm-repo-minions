@@ -30,7 +30,6 @@ import version_places  # noqa: E402  R194: the gates' reads of a version from a 
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLAN = os.path.join(ROOT, "DNA-STRAND-MASTER-PLAN.md")
-PLUGIN = os.path.join(ROOT, ".claude-plugin", "plugin.json")
 TESTS = os.path.join(ROOT, "tests")
 
 
@@ -48,10 +47,49 @@ def plan_text():
     return fread(PLAN) if os.path.exists(PLAN) else ""
 
 
-def version():
-    """The version being built: plugin.json's, or 0.0.0 before there is a plugin."""
-    raw = jload(PLUGIN)["version"] if os.path.exists(PLUGIN) else "0.0.0"
-    return tuple(int(x) for x in raw.split("."))
+# The tool's own version line. The gates read their version from here (row R227): it stands in every tree they run on.
+VERSION_LINE = re.compile(r'^VERSION = "(\d+)\.(\d+)\.(\d+)"$', re.M)
+
+
+def version_of(text: str) -> tuple:
+    """The version a text of scripts/minions.py names. No line, two lines, or 0.0.0 is no version: the gate fails, it
+    does not take one that refuses nothing."""
+    found = VERSION_LINE.findall(text or "")
+    if len(found) != 1:
+        raise AssertionError(f"scripts/minions.py: the gates need its one line VERSION = \"X.Y.Z\" and {len(found)} of them were read")
+    got = tuple(int(x) for x in found[0])
+    if got == (0, 0, 0):
+        raise AssertionError("scripts/minions.py names version 0.0.0, which no gate can judge by")
+    return got
+
+
+def version(root: str = ROOT) -> tuple:
+    """The version being built: the tool's own. A tree without it, or where it cannot be read, fails the gates."""
+    path = os.path.join(root, "scripts", "minions.py")
+    try:
+        text = fread(path)
+    except (OSError, UnicodeDecodeError) as e:
+        raise AssertionError(f"{path}: the gates could not read their version ({type(e).__name__})") from e
+    return version_of(text)
+
+
+# Rows of 0.1.0 that shipped with no proven line and no filed word, found when the gates woke (R227): the gates read no
+# version at the tags of 0.1.0 and 0.1.1, so they refused nothing there. They may stand only while the version is 0.1.1:
+# at 0.1.2 the gate asks each of them as it asks any other. The list only shrinks: one that is proven or filed leaves it.
+WOKE_WITH = frozenset("R129 R130 R133 R136 R139 R143 R144 R145 R146 R147 R154 R160 R168 R172 R174 R175 R179 R181 "
+                      "R182 R193 R195 R197 R200 R202 R204 R205 R208 R210".split())
+WOKE_AT = (0, 1, 1)
+
+
+def not_proven_faults(rows, ver, woke=WOKE_WITH) -> list:
+    """What the proof gate refuses at a version. Rows on the list above are let stand at the one version it names, and
+    only there; a row on the list that is no longer owed fails too, so the list is taken down as it is cleared."""
+    owed = not_proven_after(rows, ver)
+    ids = {x.split()[0] for x in owed}
+    if ver == WOKE_AT:
+        out = [x for x in owed if x.split()[0] not in woke]
+        return out + [f"{i}: on the list of rows let stand and no longer owed, so it leaves the list" for i in sorted(woke - ids)]
+    return owed
 
 
 def all_test_names():
@@ -269,7 +307,51 @@ class Promises(unittest.TestCase):
                          why_not_passed({r.get("test") for r in self.rows} - self.tests))
 
     def test_PROMISES_the_version_after_needs_proof_on_a_real_machine(self):
-        self.assertEqual(not_proven_after(self.rows, self.version), [])
+        self.assertEqual(not_proven_faults(self.rows, self.version), [])
+
+    def test_G9_22_the_gates_read_their_version_or_fail(self):
+        """Row R227. The gates judge by the tool's own version line, and a version that is not there, cannot be read or
+        reads 0.0.0 fails them; the two kinds of row they refuse are seen refused at the version read."""
+        good = fread(os.path.join(ROOT, "scripts", "minions.py"))
+        v_now = version()
+        self.assertGreater(v_now, (0, 0, 0))
+        self.assertEqual(version_of(good), v_now)
+        for name, text in (("no version line", re.sub(r'(?m)^VERSION = .*\n', "", good)),
+                           ("0.0.0", re.sub(r'(?m)^VERSION = .*$', 'VERSION = "0.0.0"', good)),
+                           ("two lines", good + '\nVERSION = "9.9.9"\n'),
+                           ("a line that is not the version's", re.sub(r'(?m)^VERSION = .*$', 'VERSION = "X"', good)),
+                           ("an empty file", "")):
+            with self.subTest(name), self.assertRaises(AssertionError):
+                version_of(text)
+        base = tempfile.mkdtemp()
+        try:
+            with self.subTest("no file"), self.assertRaisesRegex(AssertionError, "could not read"):
+                version(base)
+            os.makedirs(os.path.join(base, "scripts"))
+            with open(os.path.join(base, "scripts", "minions.py"), "wb") as f:
+                f.write(b'VERSION = "\xff\xfe"\n')
+            with self.subTest("not text"), self.assertRaises(AssertionError):
+                version(base)
+            os.remove(os.path.join(base, "scripts", "minions.py"))
+            os.mkdir(os.path.join(base, "scripts", "minions.py"))
+            with self.subTest("a folder in its place"), self.assertRaisesRegex(AssertionError, "could not read"):
+                version(base)
+        finally:
+            shutil.rmtree(base)
+        # the two kinds of row, planted at the version read: one due and not built, one that shipped before and is unproven
+        plan = ""
+        due = dict(id="X1", promise="p", test="", ship_in=".".join(map(str, v_now)), proven="")
+        self.assertEqual(len(due_not_built([due], v_now, set(), plan)), 1)
+        before = dict(id="X2", promise="p", test="t", ship_in="0.0.9", proven="")
+        self.assertEqual([x.split()[0] for x in not_proven_after([before], v_now)], ["X2"])
+        with self.subTest("the list of rows let stand: only its own version, only its own ids"):
+            ids = set(WOKE_WITH)
+            rows = [dict(id=i, promise="p", test="t", ship_in="0.1.0", proven="") for i in sorted(ids)]
+            self.assertEqual(not_proven_faults(rows, WOKE_AT), [])
+            self.assertEqual(len(not_proven_faults(rows, (0, 1, 2))), len(ids))
+            stranger = dict(id="X3", promise="p", test="t", ship_in="0.1.0", proven="")
+            self.assertEqual([x.split()[0] for x in not_proven_faults(rows + [stranger], WOKE_AT)], ["X3"])
+            self.assertEqual(len(not_proven_faults(rows[1:], WOKE_AT)), 1, "a row that is proven leaves the list")
 
     def test_G9_20_a_filed_row_says_whose_word_and_the_day(self):
         """The file's own rows: every filed text opens with whose word and the day."""
