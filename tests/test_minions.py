@@ -662,8 +662,15 @@ class G1(unittest.TestCase):
         gh = StandIn(self.start, overrides={("GET", f"repos/{REPO}/actions/runs?branch=BRANCH&per_page=5"):
                                             (500, {"message": "boom"})})
         code, lines = look(gh, linux_host(), start=True)
-        self.assertTrue(any("no run appeared within the time limit" in x for x in lines), lines)
+        # R235 (this case, changed: it held "no run appeared within the time limit", for a list nobody could read)
+        self.assertTrue(any("GitHub's list of runs could not be read (HTTP 500)" in x for x in lines), lines)
+        self.assertFalse(any("no run appeared" in x for x in lines), lines)
         self.assertIn(("DELETE", f"repos/{REPO}/git/refs/heads/BRANCH"), gh.calls)
+        # 3a. The list is read and holds no run: then, and only then, no run appeared.
+        gh = StandIn(self.start, overrides={("GET", f"repos/{REPO}/actions/runs?branch=BRANCH&per_page=5"):
+                                            (200, {"workflow_runs": []})})
+        code, lines = look(gh, linux_host(), start=True)
+        self.assertTrue(any("no run appeared within the time limit" in x for x in lines), lines)
         # 3b. The run appears only after the branch is gone: it is cancelled and deleted too.
         seen = {"n": 0}
 
@@ -7780,13 +7787,147 @@ class G8(unittest.TestCase):
         line = out.getvalue().strip()
         self.assertTrue(line.startswith("stop the tool itself failed: RuntimeError: a stand-in surprise"), line)
         self.assertIn("The journal's last step: register o/r as box-1", line)
-        # 130: interrupted. The journal says which step it was on.
+        # 130: interrupted. The journal says which step it was on: a step this command wrote itself (R233).
         out = Out()
-        with mock.patch.object(M, "move", side_effect=KeyboardInterrupt):
+
+        def stopped_in_a_step(*_, **__):
+            M.journal(host, "register", "o/r as box-1")
+            raise KeyboardInterrupt
+        with mock.patch.object(M, "move", side_effect=stopped_in_a_step):
             self.assertEqual(M.main(["move", REPO], host=host, out=out), 130)
         self.assertIn("interrupted by you during: register o/r as box-1", out.getvalue())
         with open(os.path.join(host.state_dir(), "journal.log"), encoding="utf-8") as f:
             self.assertIn("interrupted by you, during: register o/r as box-1", f.read().splitlines()[-1])
+
+    def test_G1_25_jobs_that_could_not_be_read_are_not_no_jobs(self):
+        # R235: a run's jobs are read in three answers. Not read is never told as none: not a broken workflow file,
+        # not the account's setting or billing, not "no finished run", not "not in run N".
+        told = ("is broken", "made no job", "setting or billing", "no finished run", "did not start the run", "not in run",
+                "skipped by a condition", "no run appeared")
+        limit = M.dt.datetime(2026, 12, 1, 17, 30, tzinfo=M.dt.timezone.utc)
+        answers = ((403, limit, "API limit"), (429, limit, "API limit"), (401, None, "HTTP 401"), (404, None, "HTTP 404"),
+                   (403, None, "rights"), (429, None, "HTTP 429"), (500, None, "HTTP 500"), (502, None, "HTTP 502"),
+                   (0, None, "HTTP 0"), ("a 200 without its list", None, "HTTP 200"))
+
+        def answered(s):
+            return (200, {"message": "x"}) if s == "a 200 without its list" else (s, {"message": "x"})
+        for concl in ("failure", "success", "startup_failure"):
+            for s, until, words in answers:
+                with self.subTest(place="recent runs", concl=concl, answer=s):
+                    gh = StandIn([], overrides={
+                        ("GET", f"repos/{REPO}/actions/runs?per_page=10"): (200, {"workflow_runs": [
+                            {"id": 7, "status": "completed", "conclusion": concl, "path": ".github/workflows/ci.yml",
+                             "created_at": "2026-12-01T10:00:00Z"}]}),
+                        ("GET", f"repos/{REPO}/actions/runs/7/jobs"): answered(s)})
+                    gh.limited_until, rep = until, M.Report(Out())
+                    self.assertTrue(M.recent_runs(gh, REPO, rep))
+                    said = " ".join(folded(rep.lines))
+                    self.assertIn("the jobs of run 7 could not be read", said)
+                    self.assertIn(words, said)
+                    self.assertFalse([w for w in told if w in said], said)
+                with self.subTest(place="start test", concl=concl, answer=s):
+                    gh = StandIn([], overrides={
+                        ("POST", f"repos/{REPO}/git/blobs"): (201, {"sha": "b"}),
+                        ("POST", f"repos/{REPO}/git/trees"): (201, {"sha": "t"}),
+                        ("POST", f"repos/{REPO}/git/commits"): (201, {"sha": "c"}),
+                        ("POST", f"repos/{REPO}/git/refs"): (201, {}),
+                        ("GET", f"repos/{REPO}/actions/runs?branch=BRANCH&per_page=5"): (200, {"workflow_runs": [
+                            {"id": 7, "status": "completed", "conclusion": concl, "path": ".github/workflows/x.yml"}]}),
+                        ("GET", f"repos/{REPO}/actions/runs/7"): (404, {}),
+                        ("GET", f"repos/{REPO}/actions/runs/7/jobs"): answered(s)})
+                    gh.limited_until, rep = until, M.Report(Out())
+                    self.assertTrue(M.start_test(gh, linux_host(), REPO, rep, wait_s=5, poll_s=5))
+                    said = " ".join(folded(rep.lines))
+                    self.assertIn("start test: the jobs of run 7 could not be read", said)
+                    self.assertIn(words, said)
+                    self.assertFalse([w for w in told if w in said], said)
+        # Read and none stays what it was: the two other answers are told apart.
+        for jobs, want in (([], "is broken, so GitHub made no job"), ([{"status": "queued"}], "jobs start here")):
+            gh = StandIn([], overrides={
+                ("GET", f"repos/{REPO}/actions/runs?per_page=10"): (200, {"workflow_runs": [
+                    {"id": 7, "status": "completed", "conclusion": "failure", "path": ".github/workflows/ci.yml"}]}),
+                ("GET", f"repos/{REPO}/actions/runs/7/jobs"): (200, {"jobs": jobs})})
+            rep = M.Report(Out())
+            M.recent_runs(gh, REPO, rep)
+            self.assertIn(want, " ".join(folded(rep.lines)))
+        # The start test's list of runs, not read, with the refusals of a limit and of no answer.
+        for s in (0, 403, 429, 502):
+            with self.subTest(place="the start test's list of runs", answer=s):
+                gh = StandIn([], overrides={
+                    ("POST", f"repos/{REPO}/git/{x}"): (201, {"sha": "s"}) for x in ("blobs", "trees", "commits", "refs")})
+                gh.overrides[("GET", f"repos/{REPO}/actions/runs?branch=BRANCH&per_page=5")] = (s, {"message": "x"})
+                rep = M.Report(Out())
+                M.start_test(gh, linux_host(), REPO, rep, wait_s=5, poll_s=5)
+                said = " ".join(folded(rep.lines))
+                self.assertIn(f"GitHub's list of runs could not be read (HTTP {s})", said)
+                self.assertFalse([w for w in told if w in said], said)
+        # move --verify: the moved jobs of a run whose jobs were not read are never "not in run N".
+        files = {".github/workflows/ci.yml": CI_YML}
+        for s, until, words in answers:
+            with self.subTest(place="move --verify", answer=s):
+                host, gh = move_host(), MoveGH(files)
+                run_move(gh, host)
+                merged = {".github/workflows/ci.yml": next(iter(gh.blobs()))}
+                gh = MoveGH(merged, pr_state="closed", merged_at="2026-11-22T23:00:00Z", runs=[
+                    {"id": 5, "wf": "ci.yml", "status": "completed", "created_at": "2026-11-22T23:10:00Z"}], jobs={})
+                real = gh.api
+                gh.api = lambda m, p, b=None: answered(s) if p.endswith("/actions/runs/5/jobs") else real(m, p, b)
+                gh.limited_until = until
+                code, lines = run_move(gh, host, verify=True)
+                said = " ".join(lines)
+                self.assertEqual(code, M.EXIT_STOP, said)
+                self.assertIn("the jobs of run 5 could not be read", said)
+                self.assertIn(words, said)
+                self.assertFalse([w for w in told if w in said], said)
+                self.assertFalse([x for x in lines if x.startswith("ok moved")], said)
+
+    def test_G8_28_an_interrupted_command_names_only_its_own_step(self):
+        # R233: the journal's last line can be the watch's (a pass every five minutes). Seen on a stock VM,
+        # 2026-12-01: an uninstall stopped at its first question said "interrupted by you during: watch ...".
+        def last(host):
+            with open(os.path.join(host.state_dir(), "journal.log"), encoding="utf-8") as f:
+                return f.read().splitlines()[-1]
+
+        def line_of_the_watch(host):  # the watch is a process of its own: its line reaches the file, not this command
+            with open(os.path.join(host.state_dir(), "journal.log"), "a", encoding="utf-8") as f:
+                f.write("2026-12-01T17:00:00Z watch o/r: online, not busy\n")
+
+        def run(steps):
+            host = linux_host()
+            M.journal(host, "left", "by an earlier command")
+            line_of_the_watch(host)
+            out = Out()
+
+            def cut(*_, **__):
+                steps(host)
+                raise KeyboardInterrupt
+            with mock.patch.object(M, "uninstall", side_effect=cut):
+                self.assertEqual(M.main(["uninstall", REPO], host=host, out=out), 130)
+            return out.getvalue(), last(host)
+
+        def none(host):
+            line_of_the_watch(host)
+
+        def one_then_the_watch(host):
+            M.journal(host, "remove-runner", "o/r on GitHub")
+            line_of_the_watch(host)
+        shown, kept = run(none)
+        for words in (shown, kept):
+            self.assertNotIn("watch", words)
+            self.assertNotIn("earlier command", words)
+            self.assertIn("before this command wrote a step of its own", words)
+        self.assertIn("Run the same command again; doctor finishes or undoes a half-done step", shown)
+        shown, kept = run(one_then_the_watch)
+        self.assertIn("interrupted by you during: remove-runner o/r on GitHub", shown)
+        self.assertIn("interrupted by you, during: remove-runner o/r on GitHub", kept)
+        self.assertNotIn("watch", shown + kept)
+        # One computer, two commands one after the other in one process: the first one's step is not the second's.
+        host, out = linux_host(), Out()
+        with mock.patch.object(M, "move", side_effect=lambda *_, **__: M.journal(host, "move-pr", "o/r") or 0):
+            M.main(["move", REPO], host=host, out=Out())
+        with mock.patch.object(M, "uninstall", side_effect=KeyboardInterrupt):
+            M.main(["uninstall", REPO], host=host, out=out)
+        self.assertNotIn("move-pr", out.getvalue())
 
     def test_G8_5_no_system_call_waits_on_a_pager(self):
         host, sha = setup_host()

@@ -1433,10 +1433,12 @@ def recent_runs(gh: GitHub, repo: str, rep: Report) -> bool:
     for run in runs:
         if run.get("status") != "completed":
             continue
-        s, d = gh.api("GET", f"repos/{repo}/actions/runs/{run['id']}/jobs")
-        jobs = (d or {}).get("jobs", []) if s == 200 else []
-        kind, words = classify_run(run, jobs, repo)
+        s, jobs = jobs_of(gh, repo, run["id"])
         when = run.get("created_at", "?")
+        if jobs is None:
+            rep.warn(f"the last finished run ({when}): {jobs_unread(gh, repo, run['id'], s)}")
+            return True
+        kind, words = classify_run(run, jobs, repo)
         if kind == "stop":
             rep.stop(f"the last finished run ({when}): {words}")
             return False
@@ -1474,27 +1476,35 @@ def start_test(gh: GitHub, host: Host, repo: str, rep: Report, wait_s: int = 90,
             rep.warn(f"could not push the start test's branch ({why}); reading recent runs instead")
             return recent_runs(gh, repo, rep)
         run = None
+        unread = 0
         deadline = wait_s
         while deadline > 0:
             s, d = gh.api("GET", f"repos/{repo}/actions/runs?branch={branch}&per_page=5")
             runs = (d or {}).get("workflow_runs", []) if s == 200 else []
+            unread = 0 if s == 200 else s or 1  # R235: the last answer of the runs list, kept to be said
             if runs:
                 run = runs[0]
                 run_id = run["id"]
-                if run.get("status") == "completed" or jobs_of(gh, repo, run_id):
+                if run.get("status") == "completed" or jobs_of(gh, repo, run_id)[1]:
                     break
             if deadline == wait_s:  # G8.6: the deadline is said once the command really waits
                 rep.ok("start test: waiting for GitHub's run of it, until "
                        f"{(host.now() + dt.timedelta(seconds=wait_s)).strftime('%H:%M:%SZ')} at the latest")
             host.sleep(poll_s)
             deadline -= poll_s
-        jobs = jobs_of(gh, repo, run_id) if run_id else []
+        js, jobs = jobs_of(gh, repo, run_id) if run_id else (200, [])
         if run_id:
             s, d = gh.api("GET", f"repos/{repo}/actions/runs/{run_id}")
             if s == 200:
                 run = d
-        kind, words = classify_run(run, jobs, repo)
-        if kind == "ok":
+        kind, words = classify_run(run, jobs or [], repo)
+        if run is None and unread:
+            rep.warn(f"start test: GitHub's list of runs could not be read (HTTP {0 if unread == 1 else unread}), so "
+                     "whether GitHub starts jobs here was not seen. "
+                     + github_next(0 if unread == 1 else unread, repo, gh=gh))
+        elif jobs is None:
+            rep.warn(f"start test: {jobs_unread(gh, repo, run_id, js)}")
+        elif kind == "ok":
             rep.ok(f"start test: {words}; it ran on no machine")
         elif kind == "stop":
             rep.stop(f"start test: {words}")
@@ -1513,9 +1523,18 @@ def post(gh: GitHub, path: str, body: dict) -> dict:
     return data
 
 
-def jobs_of(gh: GitHub, repo: str, run_id) -> list[dict]:
+def jobs_of(gh: GitHub, repo: str, run_id) -> tuple[int, list[dict] | None]:
+    """R235: GitHub's status and the run's jobs, in three answers: a list with jobs, an empty list, and None when they
+    were not read. None is never taken for no jobs."""
     s, d = gh.api("GET", f"repos/{repo}/actions/runs/{run_id}/jobs")
-    return (d or {}).get("jobs", []) if s == 200 else []
+    jobs = d.get("jobs") if s == 200 and isinstance(d, dict) else None
+    return s, jobs if isinstance(jobs, list) else None
+
+
+def jobs_unread(gh: GitHub, repo: str, run_id, s: int) -> str:
+    """R235: that a run's jobs were not read, with GitHub's answer named by what it was."""
+    return (f"the jobs of run {run_id} could not be read (HTTP {s}), so nothing is said of them. "
+            + github_next(s, repo, gh=gh))
 
 
 def read_back_gone(gh: GitHub, host: Host, path: str) -> bool | None:
@@ -3271,11 +3290,12 @@ def journal(host: Host, step: str, detail: str = "") -> None:
     """INV8, first half: each step is written down BEFORE it runs. Never a secret."""
     ensure_state_dir(host)
     path = os.path.join(host.state_dir(), "journal.log")
+    line, changed = plain(_COMMAND.sub(lambda m: m.group(1), f"{step} {detail}"))  # rule 31: a log line too
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     with os.fdopen(fd, "a", encoding="utf-8") as f:
-        line, changed = plain(_COMMAND.sub(lambda m: m.group(1), f"{step} {detail}"))  # rule 31: a log line too
         f.write(f"{host.now().strftime('%Y-%m-%dT%H:%M:%SZ')} {line}".rstrip(BLANKS) + (" " + SHOWN_CHANGED if changed
                                                                                    else "") + "\n")
+    host.own_step = line.rstrip(BLANKS)  # R233: this process's own last step; the watch's go into the same file
 
 
 def record_look(host: Host, repo: str, rep: Report, s: dict | None) -> None:
@@ -7649,7 +7669,11 @@ def move_verify(gh: GitHub, host: Host, repo: str, rep: Report, wait_s: int, pol
         if run is None:
             all_ok = False
             continue
-        jobs = jobs_of(gh, repo, run["id"])
+        js, jobs = jobs_of(gh, repo, run["id"])
+        if jobs is None:  # R235: not read is not "not in run N"
+            rep.stop(f"{path}: {jobs_unread(gh, repo, run['id'], js)}. Its moved jobs are not called moved")
+            all_ok = False
+            continue
         for w in wanted_jobs:
             got = run_jobs_matching(jobs, w)
             if not got:
@@ -10039,6 +10063,7 @@ def main(argv: list[str] | None = None, host: Host | None = None, out=None, gh: 
     host = host or Host()
     out = out or sys.stdout
     umask_floor()
+    host.own_step = ""  # R233: no step of this command yet
     if sys.version_info < PYTHON_FLOOR:  # R95: before any step, so nothing is made that this Python cannot finish
         say_lines(python_floor_line(sys.version_info), out)
         return EXIT_STOP
@@ -10074,12 +10099,13 @@ def main(argv: list[str] | None = None, host: Host | None = None, out=None, gh: 
                           out=out, delete_record=a.delete_record)
         return EXIT_USAGE
     except KeyboardInterrupt:
-        step = last_journal_step(host)
+        step = host.own_step  # R233: never the journal's last line, which may be the watch's
+        when = f"during: {step}" if step else "before this command wrote a step of its own"
         try:
-            journal(host, "interrupted", f"by you, during: {step}")
+            journal(host, "interrupted", f"by you, {when}")
         except OSError:
             pass
-        say_lines(f"stop interrupted by you during: {step}. Run the same command again; doctor finishes or undoes a "
+        say_lines(f"stop interrupted by you {when}. Run the same command again; doctor finishes or undoes a "
                   "half-done step", out)
         return EXIT_INTERRUPTED
     except Exception as e:  # noqa: BLE001 -- G8.3: an error the tool did not expect still ends in one clear line
