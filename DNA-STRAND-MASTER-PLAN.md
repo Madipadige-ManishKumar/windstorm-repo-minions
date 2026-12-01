@@ -497,7 +497,7 @@ docs/CONTRACTS.md           Part 7, as seen
 tests/test_strand.py        plan and promise gate
 tests/test_minions.py       one test per codon
 tests/fixtures/             recorded GitHub answers, no secrets
-.claude-plugin/plugin.json  the manifest (release branch only; no catalog file of our own: the family catalog lists us)
+.claude-plugin/plugin.json  the manifest (release branch only; no catalog file of our own; the family's catalog is kept in another repository)
 .github/workflows/tests.yml GitHub's standard runners only
 ```
 
