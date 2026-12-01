@@ -741,6 +741,28 @@ class G1(unittest.TestCase):
         _, lines = look(StandIn(self.recent), linux_host())
         self.assertIn("ok no Actions secrets a job of this repository can read", lines)
 
+    def test_G1_25_secrets_that_could_not_be_read_are_not_none(self):
+        reads = {"repository secrets": f"repos/{REPO}/actions/secrets?per_page=100",
+                 "environments": f"repos/{REPO}/environments?per_page=100",
+                 "organisation secrets": f"repos/{REPO}/actions/organization-secrets?per_page=100"}
+        for what, path in reads.items():
+            for answer in ((403, {"message": "no"}), (429, {}), (502, {}), (0, None)):
+                with self.subTest(what=what, answer=answer[0]):
+                    gh = StandIn(self.recent, overrides={("GET", path): answer})
+                    _, lines = look(gh, linux_host())
+                    self.assertFalse([x for x in lines if x.startswith("ok no Actions secrets")], lines)
+                    self.assertTrue([x for x in lines if x.startswith("warn could not read: ") and what in x
+                                     and "does not know whether a job of this repository can read a secret" in x], lines)
+        env = {"total_count": 1, "environments": [{"name": "prod"}]}
+        gh = StandIn(self.recent, overrides={
+            ("GET", f"repos/{REPO}/environments?per_page=100"): (200, env),
+            ("GET", f"repos/{REPO}/environments/prod/secrets?per_page=100"): (403, {"message": "no"})})
+        _, lines = look(gh, linux_host())
+        self.assertFalse([x for x in lines if x.startswith("ok no Actions secrets")], lines)
+        self.assertTrue([x for x in lines if x.startswith("warn could not read: environment prod; this tool does not know")],
+                        lines)
+        # found somewhere and a list not read: the lines stay as they were (G1.5's test reads them)
+
     def test_G1_6_look_surveys_the_computer(self):
         host = linux_host(dirs={"/sys/class/power_supply": ["BAT0"]},
                           files={"/sys/class/power_supply/BAT0/type": "Battery\n",

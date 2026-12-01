@@ -1633,9 +1633,12 @@ def check_secrets(gh: GitHub, repo: str, owner_kind: str | None, rep: Report) ->
     if found:
         rep.warn(f"{len(found)} secret(s) a job of this repository can read: {', '.join(found)} "
                  "(names only; a job on your computer can read their values)")
+    elif unread:  # R235: a list that could not be read is not an empty one
+        rep.warn("could not read: " + ", ".join(unread) + "; this tool does not know whether a job of this repository "
+                 "can read a secret")
     else:
         rep.ok("no Actions secrets a job of this repository can read")
-    if unread:
+    if found and unread:
         rep.warn("could not read: " + ", ".join(unread))
 
 
