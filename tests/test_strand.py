@@ -389,7 +389,7 @@ class Promises(unittest.TestCase):
             stranger = dict(id="X3", promise="p", test="t", ship_in="0.1.0", proven="")
             self.assertEqual([x.split()[0] for x in not_proven_faults(rows + [stranger], (0, 1, 1), ids)], ["X3"])
             proven = [dict(rows[0], proven="seen on a machine")] + rows[1:]
-            filed = [dict(rows[0], filed="Filed by the maintainer's word, 2026-12-01: waits for a real report.")] + rows[1:]
+            filed = [dict(rows[0], filed="By the maintainer's word, 2026-12-01: waits for a real report.")] + rows[1:]
             for name, changed in (("proven", proven), ("filed", filed), ("gone", rows[1:])):
                 self.assertEqual([x.split(":")[0] for x in not_proven_faults(changed, (0, 1, 1), ids)], ["R1"], name)
         with self.subTest("the list only shrinks"):
