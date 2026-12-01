@@ -6,6 +6,7 @@
   "When it has been seen to work on a real machine: say which kind of machine, which version and when in 'proven'.",
   "'ship_in' moves only with a reason in 'moved_why'. A row whose owner is 'person' was seen by the person the skill is for, on their own machine: its date moves only by their word, restated in 'moved_by_person'.",
   "A row is never deleted. A promise that turns out wrong is closed by a row that says why.",
+  "A row's issue is closed when the row is built, proven, and in a tagged version; until then it is open, and nothing else is written on it.",
   "A lesson that was heard and not taken goes under 'declined' with the reason, so that nothing is dropped without a word.",
   "'filed' holds text only by the maintainer's word or the owner's, beginning \"By the maintainer's word, \" or \"By the owner's word, \" with the date: the row waits for a real report. A filed row is kept and is due in no version, whatever 'ship_in' says; if it names a test, the test must still pass, and 'proven' is not asked of it. When a real report or a real sighting comes, 'filed' is emptied in the commit that gives the row its version or its 'proven' line."
  ],
@@ -2266,7 +2267,7 @@
    "ship_in": "0.1.0",
    "test": "test_G6_26_nothing_setup_writes_names_a_plugin_cache_version_folder",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-12-01, seen once, steered (each command of the walk was typed by a script in the person's place), on a stock Ubuntu 24.04.5 virtual machine with Claude Code 2.1.333 that was not signed in (no model session), the tool run from the plugin's version folder as Claude Code installed it from a catalog entry made on that machine: after setup, root read every file in each place setup writes and the record's skill_from held the path of Claude Code's own list and the plugin's name, no version folder; no file in those places (the record, the tool's own copy, its units, the runner's unit, its state in /var/lib, the runner user's home: 9,428 files in all) held the version folder's path, a planted file that did was found, and none could not be read. Of the 621 other files changed since before setup, two hold the path besides the planted file: the system's own logs of commands run with administrator rights (the authorization log and the person's journal); which command's line put it there was not read (setup's own install line names the folder as its source, and the reader's own line named it too). The record folder that uninstall makes was not read. Later uninstall --all's census printed the plugin's name and that Claude Code's own list names it; nothing was seen of a list that was not there or could not be read, of a plugin that the list no longer names, or of an update that takes the old version folder away.",
    "issue": 348,
    "moved_why": "",
    "moved_by_person": ""
@@ -3104,10 +3105,11 @@
    "codon": "G8.26",
    "first_ship_in": "0.1.1",
    "ship_in": "0.1.1",
-   "test": "",
+   "test": "test_G8_26_an_installed_copy_holds_the_skill_and_runs_its_script",
+   "stand_in": "The test leans on a made folder in the place of Claude Code's plugin cache: this tree copied to plugins/cache/(catalog)/(plugin)/(version). It reads the skill's place and head, that the copy holds no hooks, server, commands or agents, that each command answers from the skill's folder by ../../scripts/minions.py, and the plugin name the tool keeps. That Claude Code lists the skill, and setup, status and uninstall --all run whole from there, it cannot read: those were seen on a stock machine (proven).",
    "owner": "maintainer",
-   "proven": "",
-   "filed": "By the maintainer's word, 2026-11-27: waits for a real report. A catalog install, not yet seen: the family catalog names this skill only once it is.",
+   "proven": "2026-12-01, seen once, steered (each command of the walk was typed by a script in the person's and the agent's place), on a stock Ubuntu 24.04.5 virtual machine with Claude Code 2.1.333 that was not signed in and with no model session, a private proof repository, in two sittings on one day with the same exit codes: an entry in the family's form (an https url source, ref v0.1.1, sha the tag's commit) in a catalog with one entry made on that machine; `claude plugin install` ended 0; the installed plugin's commit is the sha of the entry; the installed copy held no hook, server or manifest file; Claude Code lists the skill, read in a session's start record that ended 'not logged in', before any model turn: `windstorm-repo-minions:repo-minions`, and its plugin, named with the version folder the copy is in; from the installed copy's `../../scripts/minions.py`, look ended 3 at its first answer (the GitHub CLI was not installed, and look's line was typed as printed) and then with the start test's yes open; setup, status and uninstall --all each ended 0; the record was read (R161's proven says what). The answer to the manifest question, seen once: an entry with no plugin manifest installs, is listed, and its skill is named in a session's start record; the label Claude Code shows for it is the commit's first 12 characters, not 0.1.1. No manifest was added. Left out on purpose: look's start test, move, verify (each would start or wait for a run on GitHub); not seen: a session with a model, an update of the plugin. The plugin's uninstall ended 0, the list then named it no more, and its version folder stayed in Claude Code's cache; the catalog was still known.",
+   "filed": "",
    "issue": 410,
    "moved_why": "",
    "moved_by_person": ""
