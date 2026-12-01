@@ -220,6 +220,10 @@ The one command that takes them off, in your own terminal:
   way has the job that waits. The jobs were not read: they are on the run's own page on GitHub. Run the same command
   again later; for a run with more jobs than one answer holds, or one already under way, look at that page (read in
   the code, not seen by us on GitHub; issue 437).
+- `look` says "ok no Actions secrets a job of this repository can read" when it found none and GitHub refused one of
+  the lists of secrets (the repository's, an environment's, the organization's), or did not answer for it. The line
+  after it, "could not read:", is the true one: it names each such list, and the tool does not know what is in it.
+  0.1.2 does not say ok there (read in the code, not seen by us on GitHub; issue 437).
 - `setup` says "a job here runs only while the watch has read that in the last 15 minutes" (seen by us). It leaves
   out that a job that already ran here can have switched the job hook off. Four more lines leave it out, as read in
   the code: `setup`'s stop after the watch's first pass, the sentence about the hook after three skipped passes, and
