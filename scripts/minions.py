@@ -3300,7 +3300,7 @@ def journal(host: Host, step: str, detail: str = "") -> None:
     """INV8, first half: each step is written down BEFORE it runs. Never a secret."""
     ensure_state_dir(host)
     path = os.path.join(host.state_dir(), "journal.log")
-    line, changed = plain(_COMMAND.sub(lambda m: m.group(1), f"{step} {detail}"))  # rule 31: a log line too
+    line, changed = plain(_COMMAND.sub(lambda m: m.group(1), f"{step} {detail}"))  # a log line too
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     with os.fdopen(fd, "a", encoding="utf-8") as f:
         f.write(f"{host.now().strftime('%Y-%m-%dT%H:%M:%SZ')} {line}".rstrip(BLANKS) + (" " + SHOWN_CHANGED if changed
