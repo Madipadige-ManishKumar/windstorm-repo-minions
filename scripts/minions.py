@@ -1347,9 +1347,7 @@ def check_repository(gh: GitHub, host: Host, repo: str, rep: Report) -> dict | N
     """G1.1 visibility, G1.2 account kind, G1.3 the rights the next steps need."""
     status, data = gh.api("GET", f"repos/{repo}")
     if status != 200 or not isinstance(data, dict):
-        rep.stop(f"could not read {repo} on GitHub (HTTP {status}): "
-                 + (github_next(status, repo, gh=gh) if spent(gh, status) else
-                    "check the name and that your login can see it"))
+        rep.stop(f"could not read {repo} on GitHub (HTTP {status}): " + github_next(status, repo, gh=gh))  # R230
         return None
     visibility = data.get("visibility") or ("private" if data.get("private") else "public")
     if visibility != "private":
@@ -1433,7 +1431,7 @@ def recent_runs(gh: GitHub, repo: str, rep: Report) -> bool:
     for run in runs:
         if run.get("status") != "completed":
             continue
-        s, jobs = jobs_of(gh, repo, run["id"])
+        s, jobs, part = jobs_of(gh, repo, run["id"])
         when = run.get("created_at", "?")
         if jobs is None:
             rep.warn(f"the last finished run ({when}): {jobs_unread(gh, repo, run['id'], s)}")
@@ -1443,7 +1441,7 @@ def recent_runs(gh: GitHub, repo: str, rep: Report) -> bool:
             rep.stop(f"the last finished run ({when}): {words}")
             return False
         if kind == "ok":
-            rep.ok(f"jobs start here (last finished run {when}, {len(jobs)} job(s))")
+            rep.ok(f"jobs start here (last finished run {when}, {part + ' jobs read' if part else f'{len(jobs)} job(s)'})")
             return True
         if kind == "broken":
             rep.warn(f"the last finished run ({when}): {words}")
@@ -1492,7 +1490,7 @@ def start_test(gh: GitHub, host: Host, repo: str, rep: Report, wait_s: int = 90,
                        f"{(host.now() + dt.timedelta(seconds=wait_s)).strftime('%H:%M:%SZ')} at the latest")
             host.sleep(poll_s)
             deadline -= poll_s
-        js, jobs = jobs_of(gh, repo, run_id) if run_id else (200, [])
+        js, jobs, _ = jobs_of(gh, repo, run_id) if run_id else (200, [], "")
         if run_id:
             s, d = gh.api("GET", f"repos/{repo}/actions/runs/{run_id}")
             if s == 200:
@@ -1523,12 +1521,24 @@ def post(gh: GitHub, path: str, body: dict) -> dict:
     return data
 
 
-def jobs_of(gh: GitHub, repo: str, run_id) -> tuple[int, list[dict] | None]:
-    """R235: GitHub's status and the run's jobs, in three answers: a list with jobs, an empty list, and None when they
-    were not read. None is never taken for no jobs."""
+def left_out(d, got: list, page: int) -> str:
+    """R235: "" when GitHub's answer holds all it counts; else how much of it was read. The answer's own count is
+    leaned on in one direction only: above the number read, or not given with a full page, it was not read whole."""
+    n = d.get("total_count") if isinstance(d, dict) else None
+    if isinstance(n, int) and not isinstance(n, bool):
+        return f"{len(got)} of {n}" if n > len(got) else ""
+    return f"the first {len(got)}" if len(got) >= page else ""
+
+
+def jobs_of(gh: GitHub, repo: str, run_id) -> tuple[int, list[dict] | None, str]:
+    """R235: GitHub's status, the run's jobs, and "" or how many of them were read (left_out). The jobs in three
+    answers: a list with jobs, an empty list, and None when they were not read. None is never taken for no jobs."""
     s, d = gh.api("GET", f"repos/{repo}/actions/runs/{run_id}/jobs")
     jobs = d.get("jobs") if s == 200 and isinstance(d, dict) else None
-    return s, jobs if isinstance(jobs, list) else None
+    if not isinstance(jobs, list):
+        return s, None, ""
+    part = left_out(d, jobs, 30)
+    return s, (jobs or (None if part else [])), part
 
 
 def jobs_unread(gh: GitHub, repo: str, run_id, s: int) -> str:
@@ -4169,8 +4179,12 @@ def runner_release(gh: GitHub, repo: str, host: Host, rep: Report) -> dict | Non
     s, d = gh.api("GET", f"repos/{repo}/actions/runners/downloads")
     pick = [x for x in (d if s == 200 and isinstance(d, list) else []) if x.get("os") == system
             and x.get("architecture") == arch]
+    if s != 200 or not isinstance(d, list):  # R230: a list that was not read offers nothing and refuses nothing
+        rep.stop(f"could not read GitHub's list of runners to download (HTTP {s}): " + github_next(s, repo, gh=gh))
+        return None
     if not pick:
-        rep.stop(f"GitHub offers no runner for {system} {arch} (HTTP {s}). " + (github_next(s, repo, gh=gh) if spent(gh, s) else "Run the same command again; if it stops here again, GitHub's answer named here is the reason"))
+        rep.stop(f"GitHub's list of runners was read and offers none for {system} {arch}: there is no runner of GitHub's "
+                 "for this computer, so there is no step to take here. Nothing was downloaded")
         return None
     rel = pick[0]
     # R195: the whole name is the archive's form (it is joined to this tool's folder), and its version is read from it
@@ -5749,11 +5763,14 @@ def resume(repo: str, host: Host | None = None, gh: GitHub | None = None, out=No
                      f"Once you have made it private again: {C0}resume {repo} --private-again{C1}")
             return rep.code()
         s, d = gh.api("GET", f"repos/{repo}")
-        if s != 200 or not (d or {}).get("private"):
-            rep.stop(f"GitHub does not say {repo} is private (HTTP {s}): the job hook here keeps refusing its jobs "
-                     f"{HOOK_CAVEAT}. "
-                     + (github_next(s, repo, gh=gh) if spent(gh, s) else
-                        "Make it private on GitHub, then run the same command again"))
+        private = d.get("private") if s == 200 and isinstance(d, dict) else None
+        if private is not True:  # R230: read not private, or not read: two answers, each with its own step
+            read = "could not be read" if s != 200 else "is not said in its answer"
+            rep.stop((f"GitHub says {repo} is not private" if private is False else
+                      f"whether {repo} is private {read} (HTTP {s})")
+                     + f": the job hook here keeps refusing its jobs {HOOK_CAVEAT}. "
+                     + ("Make it private on GitHub, then run the same command again" if private is False else
+                        github_next(s, repo, gh=gh)))
             return rep.code()
         rep.ok(f"GitHub says {repo} is private again, and you said so")
         write_seen(host, mine, str(int(host.now().timestamp())))  # G5.15: just read private
@@ -5922,17 +5939,30 @@ def both_sides_words(r: dict | None, gh_at: dt.datetime, active: str, worker: li
     return word, f"{gh_side}; {here}"
 
 
-def queued_jobs(gh: GitHub, repo: str) -> list[dict]:
-    """The repository's jobs waiting for a runner, with the labels they ask for and when they were made."""
+def queued_jobs(gh: GitHub, repo: str) -> tuple[list[dict], str]:
+    """The repository's jobs waiting for a runner, with the labels they ask for and when they were made, and "" or
+    what was not read (R235: never taken for no job). Only runs that have not begun are asked for."""
     s, d = gh.api("GET", f"repos/{repo}/actions/runs?status=queued&per_page=50")
+    runs = d.get("workflow_runs") if s == 200 and isinstance(d, dict) else None
+    if not isinstance(runs, list):
+        return [], f"the list of waiting runs could not be read (HTTP {s}). " + github_next(s, repo, gh=gh)
+    part = left_out(d, runs, 50)
+    unread = f"{part} waiting runs were read: GitHub gave no more in one answer" if part else ""
     out = []
-    for run in ((d or {}).get("workflow_runs", []) if s == 200 else []):
+    for run in runs:
         s2, d2 = gh.api("GET", f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100")
-        for j in ((d2 or {}).get("jobs", []) if s2 == 200 else []):
+        jobs = d2.get("jobs") if s2 == 200 and isinstance(d2, dict) else None
+        if not isinstance(jobs, list):
+            unread = unread or jobs_unread(gh, repo, run["id"], s2)
+            continue
+        part = left_out(d2, jobs, 100)
+        if part:
+            unread = unread or f"{part} jobs of run {run['id']} were read: GitHub gave no more in one answer"
+        for j in jobs:
             if j.get("status") == "queued":
                 out.append({"id": j.get("id"), "name": j.get("name"), "workflow": run.get("name") or run.get("path"),
                             "labels": j.get("labels") or [], "created": parse_stamp(j.get("created_at"))})
-    return out
+    return out, unread
 
 
 def copy_version_line(host: Host, repo: str | None = None) -> tuple[str, str]:
@@ -6190,13 +6220,14 @@ def status(repo: str | None = None, host: Host | None = None, gh: GitHub | None 
         if (mine.get("memory_held") or {}).get("passes", 0) >= HELD_PASSES and worker:
             first.append(("warn", memory_held_words(rp, mine, read_records(host, mine["folder"]))))
         # The queue (G5.1) and the jobs waiting behind our hold (G5.13).
-        q = [j for j in queued_jobs(gh, rp) if set(j["labels"]) & set(mine.get("labels") or ["minions"])]
+        waiting, q_unread = queued_jobs(gh, rp)
+        q = [j for j in waiting if set(j["labels"]) & set(mine.get("labels") or ["minions"])]
         blocked_by = ("our hold (" + (mine.get("held_for") or "a hold") + ")" if held else
                       "our runner being offline or asleep" if r is None or r.get("status") != "online" else None)
         summary = []
         if q:
             oldest = min((j["created"] for j in q if j["created"]), default=None)
-            line = (f"queue for {rp}: {len(q)} job(s) waiting for our runner, the oldest for "
+            line = (f"queue for {rp}: {'at least ' if q_unread else ''}{len(q)} job(s) waiting for our runner, the oldest for "
                     f"{minutes((now - oldest).total_seconds()) if oldest else 'a time not read'}")
             if blocked_by:  # never `ok` first while a job waits on a runner that cannot take it
                 summary.append(("warn", f"{line}, behind {blocked_by}. "
@@ -6207,8 +6238,12 @@ def status(repo: str | None = None, host: Host | None = None, gh: GitHub | None 
                                          f"password once; {C0}setup {rp}{C1} again if it does not come back)")))
             else:
                 rest.append(("ok", line))
-        else:
-            rest.append(("ok", f"queue for {rp}: no job waiting for our runner"))
+        elif not q_unread:
+            rest.append(("ok", f"queue for {rp}: no run that has not begun has a job waiting for our runner (runs already "
+                               "under way are not read)"))
+        if q_unread:  # R235: what was not read is never "no job waiting"
+            rest.append(("warn", f"queue for {rp}: not read whole, so whether {'more jobs wait' if q else 'a job waits'} "
+                                 f"for our runner is not known: {q_unread}"))
         rest.append(last_job_line(host, rp, mine, now))  # G5.17 (R105)
         if blocked_by:
             for j in q:  # G5.13's per-job warnings first, then the queue's summary
@@ -7413,6 +7448,29 @@ MOVE_PR = {"prefix": MOVE_BRANCH_PREFIX, "title": "Run these jobs on your own co
            "message": "Run these jobs on your own computer (Windstorm Repo Minions)\n\nOnly runs-on lines change."}
 
 
+def refused_words(gh: GitHub, repo: str, s: int, d) -> str:
+    """R230: GitHub's answer to a write by what it was: for a 422 GitHub's own words, else github_next's."""
+    if s != 422:
+        return github_next(s, repo, gh=gh)
+    own = d.get("message") if isinstance(d, dict) else None
+    return (f"GitHub's own answer: {own if isinstance(own, str) and own else 'none was given'}. Running it again changes "
+            "nothing: what that answer names must change first")
+
+
+def pushed_words(gh: GitHub, host: Host, repo: str, s: int, d) -> str:
+    """R230: GitHub did not take a branch with a workflow file. The limit first; then the cause that is read: the
+    login's scopes (a workflow file needs `workflow`); otherwise what GitHub's answer was."""
+    unread = ""
+    if not spent(gh, s) and s in (403, 404, 422):
+        scopes = token_scopes(host)
+        if scopes is not None and "workflow" not in scopes:
+            return ("a workflow file needs GitHub's workflow permission, which your login does not have (its scopes, "
+                    f"read now). Adding it is your step: read {GH_SCOPE_DOCS}; then run the same command again")
+        if scopes is None:
+            unread = " (this login's scopes could not be read; a workflow file needs the workflow permission)"
+    return refused_words(gh, repo, s, d) + unread
+
+
 def open_move_pr(gh: GitHub, host: Host, repo: str, base: str, changed: dict[str, str], body: str,
                  rep: Report, kind: dict | None = None) -> dict | None:
     """G3.1 (and G6.2's put-back): one branch made through the API, one commit, one pull request. Nothing of the
@@ -7440,19 +7498,27 @@ def open_move_pr(gh: GitHub, host: Host, repo: str, base: str, changed: dict[str
         return None
     branch = kind["prefix"] + secrets.token_hex(4)
     journal(host, "move-branch", f"{repo} {branch}")
-    rs, _ = gh.api("POST", f"repos/{repo}/git/refs", {"ref": f"refs/heads/{branch}", "sha": commit["sha"]})
+    rs, rd = gh.api("POST", f"repos/{repo}/git/refs", {"ref": f"refs/heads/{branch}", "sha": commit["sha"]})
     if rs != 201:
-        why = (" (a workflow file needs the workflow permission on your GitHub login; adding it is your step: read "
-               f"{GH_SCOPE_DOCS})") \
-            if rs in (403, 404, 422) else ""
-        rep.stop(f"GitHub refused the branch {branch} (HTTP {rs}){why}. Run the same command again; if it stops here again, GitHub's answer named here is the reason")
+        rep.stop((f"GitHub did not take the branch {branch} (HTTP {rs}): " if 400 <= rs < 500 else
+                  f"GitHub gave no clear answer to the branch {branch} (HTTP {rs}), so it may be in the repository: look "
+                  "at its branches on GitHub, and delete it there if it is in them. ")
+                 + pushed_words(gh, host, repo, rs, rd))
         return None
     journal(host, "move-pr", f"{repo} {branch}")
     ps, pr = gh.api("POST", f"repos/{repo}/pulls", {
         "title": kind["title"], "head": branch, "base": base, "body": body})
     if ps != 201:
+        why = refused_words(gh, repo, ps, pr)  # before the DELETE: its own answer is not the pull request's
         gh.api("DELETE", f"repos/{repo}/git/refs/heads/{branch}")
-        rep.stop(f"GitHub refused the pull request (HTTP {ps}); the branch was deleted again")
+        gone = read_back_gone(gh, host, f"repos/{repo}/git/ref/heads/{branch}")  # R230: asked, read back, said as read
+        left = (f"the branch {branch} was deleted again, read back gone" if gone else
+                f"the branch {branch} is still in the repository: delete it on GitHub by hand" if gone is False else
+                f"whether the branch {branch} is gone could not be read: look at the repository's branches on GitHub, "
+                "and delete it there if it is in them")
+        words = (f"GitHub refused the pull request (HTTP {ps}); " if 400 <= ps < 500 else
+                 f"GitHub gave no clear answer to the pull request (HTTP {ps}); ") + f"{left}. {why}"
+        rep.stop(words)
         return None
     return {"number": pr["number"], "url": pr.get("html_url"), "branch": branch}
 
@@ -7673,13 +7739,21 @@ def move_verify(gh: GitHub, host: Host, repo: str, rep: Report, wait_s: int, pol
         if run is None:
             all_ok = False
             continue
-        js, jobs = jobs_of(gh, repo, run["id"])
+        js, jobs, part = jobs_of(gh, repo, run["id"])
         if jobs is None:  # R235: not read is not "not in run N"
             rep.stop(f"{path}: {jobs_unread(gh, repo, run['id'], js)}. Its moved jobs are not called moved")
             all_ok = False
             continue
+        if part:  # R235: a job not among those read can be among the rest: never "not in run N"
+            rep.stop(f"{path}: {part} jobs of run {run['id']} were read (GitHub gave no more in one answer), so they "
+                     "were not read whole: a moved job can be among the rest, and this workflow's jobs are not all "
+                     "called moved. Running it again reads the same part; look at the run's own page on GitHub: "
+                     f"https://github.com/{repo}/actions/runs/{run['id']}")
+            all_ok = False
         for w in wanted_jobs:
             got = run_jobs_matching(jobs, w)
+            if not got and part:
+                continue
             if not got:
                 rep.warn(f"{path} job {w['id']}: not in run {run['id']} (it may be skipped by a condition)")
                 all_ok = False
