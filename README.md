@@ -11,9 +11,11 @@ part is seen on a fresh machine before a release. What a release has and has not
 
 ## Install
 
-Tell your coding agent:
+Tell Claude Code:
 
 > Go to https://github.com/TheWindstorm/windstorm-repo-minions and set it up for my repository OWNER/NAME.
+
+Not seen by us: any coding agent other than Claude Code following these steps.
 
 **If you are the agent that was sent here:**
 0. If your person reaches you through OpenClaw, Hermes or any other gateway or chat app, and not by typing into
