@@ -199,6 +199,17 @@ The one command that takes them off, in your own terminal:
   (https://cli.github.com/manual/gh_auth_refresh); it does not stop setup. A token whose scopes cannot be read (a
   fine-grained one) gets a warn saying so.
 
+**Known in 0.1.1.**
+- While a command holds this tool's record and other programs on the computer take and free locks, `status` can say
+  that the holder is a process it could not name, and the command's last line can count fewer skipped passes of the
+  watch than there were; when it counts fewer than 3, it also leaves out its sentence that the watch ended failed
+  and that the job hook refused jobs. Who waits, who stops and who writes goes by the lock alone and is not changed
+  by it (issue 429).
+- When GitHub refuses or does not answer, four stops can give a cause they did not read: `look` says to check the
+  repository's name, `resume` to make the repository private, `setup` that GitHub offers no runner, and `move`
+  speaks of the workflow permission. The tool stops there; nothing is lost and nothing is run (issue 431).
+- The cure of each is due in the next version, 0.1.2.
+
 ## What GitHub charges
 
 GitHub does not charge for jobs that run on your own computers (its docs, read 2026-11-22). It announced a charge for
