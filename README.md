@@ -216,9 +216,10 @@ The one command that takes them off, in your own terminal:
   workflow file is broken, that there is no finished run to read, or that a setting or billing of the account or
   the repository is the cause, at which it stops; its start test may say the same, and `move --verify` may say
   that a job is not in the run, also where a run has more jobs than GitHub gives in one answer. `status` may say
-  that no job waits for our runner, also where GitHub does not give the list of runs. The jobs were not read: they
-  are on the run's own page on GitHub. Run the same command again later; for a run with more jobs than one answer
-  holds, look at that page (read in the code, not seen by us on GitHub; issue 437).
+  that no job waits for our runner, also where GitHub does not give the list of runs, or where a run already under
+  way has the job that waits. The jobs were not read: they are on the run's own page on GitHub. Run the same command
+  again later; for a run with more jobs than one answer holds, or one already under way, look at that page (read in
+  the code, not seen by us on GitHub; issue 437).
 - `setup` says "a job here runs only while the watch has read that in the last 15 minutes" (seen by us). It leaves
   out that a job that already ran here can have switched the job hook off. Four more lines leave it out, as read in
   the code: `setup`'s stop after the watch's first pass, the sentence about the hook after three skipped passes, and
