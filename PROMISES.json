@@ -3199,6 +3199,20 @@
    "issue": 424,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R229",
+   "seen": "2026-12-01, in a full run of the tests with another full run beside it: status said that another process, which this tool could not name, held the record, where the test expects the holder's process number. Measured the same day on a Linux 6.8 kernel: while two other processes took and freed locks, a lock held the whole time was missing from 239 of 20000 reads of the kernel's list of locks, read as the tool reads it, and from 129 of 20000 read with a larger buffer; without them, from 0 of 12000. Each time it was missing, the holder's own fdinfo carried it. Why the list skips it was not read. The name is also counted: a command says at its end how many of the watch's passes its hold made skip, by the passes that named it. In the same run, on another Python, that line said 3 where the test wants 4; measured on the watch's own pass under a holding command, with two other processes taking and freeing locks, 1500 passes were skipped, 48 could name no holder, and the line said 1452. That a missed read is what happened in the two failed tests is likely and was not seen: neither keeps what it read.",
+   "promise": "Where a command or status says who holds this tool's record, the kernel's list of locks is read again, five times at most and no read begun after half a second, before the tool says that it could not name the holder. A list that cannot be read is not asked again. Status still waits for no lock and writes nothing. A pass that could name no holder while a command ran is said apart at that command's end, with how many, and counts toward its sentence about three passes in a row; who waits, who stops and who writes goes by the lock alone, never by the name. A test plants a list that misses the held lock on its first reads: the holder is named while the fifth read or an earlier one carries it, and after five reads without it the tool says that it could not. A second test plants skipped passes that name this command, name no holder, and name another, and reads the line at the end. This row holds 0.1.2.",
+   "codon": "G6.46",
+   "first_ship_in": "0.1.2",
+   "ship_in": "0.1.2",
+   "test": "test_G6_46_the_holder_is_named_when_one_read_of_the_list_of_locks_missed_it",
+   "owner": "maintainer",
+   "proven": "",
+   "issue": 429,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
