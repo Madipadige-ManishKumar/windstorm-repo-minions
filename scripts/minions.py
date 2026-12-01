@@ -2441,7 +2441,7 @@ def watch_unread() -> str:
     return ("While this stands, the watch reads nothing for the runners here: it does not read whether a "
                 f"repository is still private, so the job hook here refuses each job once the watch's last read of it "
                 f"is {SEEN_PASSES} passes old {HOOK_CAVEAT}; it takes no runner off GitHub when a repository turns "
-                "public (the hook refuses those jobs too); and it does not watch memory, disk or battery")
+                "public (the hook refuses those jobs too, with that same exception); and it does not watch memory, disk or battery")
 
 
 def copy_time(path: str) -> str:
@@ -2879,10 +2879,10 @@ def say_my_hold_skipped(host: Host, out, since: int) -> None:
         return
     Report(out).warn(
         (f"while this command held this tool's record, the watch skipped {n} of its passes (the journal names each)"
-         + (f", and {unnamed} more in that time whose holder it could not name" if unnamed else "") if n else
+         + (f", and {unnamed} more while it ran whose holder it could not name" if unnamed else "") if n else
          f"while this command ran, the watch skipped {unnamed} of its passes whose holder it could not name")
-        + (f"; at {SEEN_PASSES} in a row it ended failed, and meanwhile the job hook here refused a job once the "
-           f"watch's last read of its repository was {SEEN_PASSES} passes old ({cmd('status')} names any job it "
+        + (f"; at {SEEN_PASSES} in a row it ended failed, and meanwhile the job hook here refused a job "
+           f"{HOOK_CAVEAT} once the watch's last read of its repository was {SEEN_PASSES} passes old ({cmd('status')} names any job it "
            "refused, to run again)" if n + unnamed >= SEEN_PASSES else "")
         + ". Nothing else is for you to do: the watch's next pass reads again by itself")
 
@@ -5038,7 +5038,8 @@ def job_started_script(folder: str, records: str | None = None, path: str | None
     recs = records or records_dir_of(folder)
     return f"""#!/bin/bash
 # Windstorm Repo Minions, job started (G4.4, G4.9, G5.7, G5.15). Written by setup; owned by root.
-# It refuses the job unless the watch read this repository private in the last {fresh_s // 60} minutes. Then it holds
+# It refuses the job unless the watch read this repository private in the last {fresh_s // 60} minutes. A job that
+# already ran here can have switched this hook off; the watch is the gate. Then it holds
 # the computer's own idle sleep off and delays (never refuses) a sleep you ask for, while this job runs.
 {path_line(path)}FOLDER={sh_quote([folder])}
 STATE="$FOLDER/_minions"
@@ -5055,7 +5056,7 @@ mkdir -p "$STATE" && chmod 700 "$STATE"
 # names no repository, the watch's record alone decides: that is neither a refusal nor a pass by itself.
 event="$(python3 -I -c '{EVENT_PY}' 2>/dev/null)"
 if [ "$event" = public ]; then
-{record_line("refused-public", recs)}  echo "::error::Windstorm Repo Minions refused this job before any of its steps: GitHub's own record of this event says the repository is not private, and this computer takes no job of a repository that is not private. On that computer, status says what to do."
+{record_line("refused-public", recs)}  echo "::error::Windstorm Repo Minions refused this job before any of its steps: GitHub's own record of this event says the repository is not private. On that computer, status says what to do."
   exit 1
 fi
 if [ "$(cat "$SEEN" 2>/dev/null)" != public ] && ! seen_ok; then
@@ -5063,7 +5064,7 @@ if [ "$(cat "$SEEN" 2>/dev/null)" != public ] && ! seen_ok; then
   for _ in $(seq {hold_wait_s // 10}); do sleep 10; seen_ok && break; [ "$(cat "$SEEN" 2>/dev/null)" = public ] && break; done
 fi
 if [ "$(cat "$SEEN" 2>/dev/null)" = public ]; then
-{record_line("refused-public", recs)}  echo "::error::Windstorm Repo Minions refused this job before any of its steps: the repository is no longer private, and this computer takes no job of a repository that is not private. On that computer, status says what to do."
+{record_line("refused-public", recs)}  echo "::error::Windstorm Repo Minions refused this job before any of its steps: the repository is no longer private. On that computer, status says what to do."
   exit 1
 fi
 if ! seen_ok; then
@@ -5743,12 +5744,14 @@ def resume(repo: str, host: Host | None = None, gh: GitHub | None = None, out=No
         return rep.code()
     if mine.get("public_stop"):
         if not private_again:
-            rep.stop(f"{repo} was not private at {mine['public_stop']['time']}, so this computer refuses its jobs. "
+            rep.stop(f"{repo} was not private at {mine['public_stop']['time']}, so the job hook here refuses its jobs "
+                     f"{HOOK_CAVEAT}. "
                      f"Once you have made it private again: {C0}resume {repo} --private-again{C1}")
             return rep.code()
         s, d = gh.api("GET", f"repos/{repo}")
         if s != 200 or not (d or {}).get("private"):
-            rep.stop(f"GitHub does not say {repo} is private (HTTP {s}): this computer keeps refusing its jobs. "
+            rep.stop(f"GitHub does not say {repo} is private (HTTP {s}): the job hook here keeps refusing its jobs "
+                     f"{HOOK_CAVEAT}. "
                      + (github_next(s, repo, gh=gh) if spent(gh, s) else
                         "Make it private on GitHub, then run the same command again"))
             return rep.code()
@@ -6621,13 +6624,13 @@ def watch_one(gh: GitHub, host: Host, repo: str, data: dict, rep: Report) -> tup
                                                "the repository being no longer private") is not None
             remove_public_runner(gh, host, repo, mine)
             save_state(host, data)
-        return (f"{repo}: refusing its jobs, not private at {ps['time']}"
+        return (f"{repo}: its jobs refused by the job hook here {HOOK_CAVEAT}, not private at {ps['time']}"
                 + ("; our runner is off it on GitHub" if ps.get("removed") else "")), ""
     s, d = gh.api("GET", f"repos/{repo}")
     if s == 200 and d is not None and (d.get("private") is False or d.get("visibility") == "public"):
         write_seen(host, mine, "public")  # G5.15: the hook refuses at once (unless a job switched it off, R133)
         public_guard(gh, host, repo, data, rep)
-        return f"{repo}: no longer private: every job of it refused here", ""
+        return f"{repo}: no longer private: every job of it refused by the job hook here {HOOK_CAVEAT}", ""
     why = ""
     if s == 200 and d is not None and d.get("private") is True:
         why = write_seen(host, mine, str(int(host.now().timestamp())))
@@ -7203,11 +7206,12 @@ def install_watch(host: Host, rep: Report, every_s: int = WATCH_EVERY_S, src: st
         return False
     if b or not seen.isdigit():
         rep.stop("the watch's first pass could not read whether the repository is private: "
-                 + (b["why"] if b else "its record was not written") + ". This computer takes no job of it until "
-                 "the watch can")
+                 + (b["why"] if b else "its record was not written") + ". The job hook here takes no job of it "
+                 f"{HOOK_CAVEAT} until the watch can")
         return False
-    rep.ok(f"the watch's first pass ran now, as the timer runs it, and read {repo} private (read back); a job here "
-           f"runs only while the watch has read that in the last {SEEN_PASSES * every_s // 60} minutes")
+    rep.ok(f"the watch's first pass ran now, as the timer runs it, and read {repo} private (read back); the job "
+           f"hook here lets a job run only while the watch has read that in the last {SEEN_PASSES * every_s // 60} "
+           f"minutes {HOOK_CAVEAT}")
     return True
 
 

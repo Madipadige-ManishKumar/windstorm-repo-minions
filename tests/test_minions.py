@@ -3649,6 +3649,69 @@ class G5(unittest.TestCase):
                           "nothing on this computer refuses a job, and a job already running finishes"):
                 self.assertIn(words, text, p)
 
+    def test_G5_30_each_of_the_six_texts_carries_the_hook_caveat(self):
+        # R232: R133's caveat was missing where the words were others than "hook here refuses". Each text is named
+        # whole, as the tool's source gives it with its parts joined; a wider finder sees that no other text says it.
+        sys_path = os.path.join(ROOT, "scripts", "minions.py")
+        tree = ast.parse(_read(sys_path))
+        parent = {c: n for n in ast.walk(tree) for c in ast.iter_child_nodes(n)}
+
+        def joined(n):  # a text with its parts; a value in it is {name}
+            if isinstance(n, ast.Constant):
+                return n.value if isinstance(n.value, str) else "{}"
+            if isinstance(n, ast.JoinedStr):
+                return "".join(joined(v) for v in n.values)
+            if isinstance(n, ast.FormattedValue):
+                return "{" + ast.unparse(n.value) + "}"
+            if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Add):
+                return joined(n.left) + joined(n.right)
+            if isinstance(n, ast.IfExp):
+                return joined(n.body) + " / " + joined(n.orelse)
+            return "{" + ast.unparse(n) + "}"
+        texts = []
+        for n in ast.walk(tree):
+            up = parent.get(n)
+            if not isinstance(n, (ast.Constant, ast.JoinedStr, ast.BinOp, ast.IfExp)) or isinstance(up, ast.Expr):
+                continue
+            if isinstance(up, (ast.JoinedStr, ast.FormattedValue)) or (isinstance(up, ast.IfExp) and n is not up.test) or (
+                    isinstance(up, ast.BinOp) and isinstance(up.op, ast.Add)):
+                continue
+            if not isinstance(n, ast.Constant) or isinstance(n.value, str):
+                texts.append(joined(n))
+        six = ("a job that already ran here can have switched this hook off; the watch is the gate.",
+               "The job hook here takes no job of it {HOOK_CAVEAT} until the watch can",
+               "the job hook here lets a job run only while the watch has read that in the last "
+               "{SEEN_PASSES * every_s // 60} minutes {HOOK_CAVEAT}",
+               "meanwhile the job hook here refused a job {HOOK_CAVEAT} once the watch's last read of its repository was "
+               "{SEEN_PASSES} passes old",
+               "was not private at {mine['public_stop']['time']}, so the job hook here refuses its jobs {HOOK_CAVEAT}. ",
+               "(HTTP {s}): the job hook here keeps refusing its jobs {HOOK_CAVEAT}. ")
+        flat = "\n".join(texts)
+        folded_hook = " ".join(next(x for x in texts if "job started (G4.4" in x).replace("\n# ", " ").split())
+        for text in six:
+            where = folded_hook if text.startswith("a job that already") else flat
+            self.assertEqual(where.lower().count(text.lower()), 1, text)
+        self.assertEqual(M.HOOK_CAVEAT, "(unless a job that already ran here switched that hook off)")
+        # The finder: every sentence of the tool's texts that says, of a job, one of the stems. Each is the caveat's own
+        # text, or on this list with why it needs none.
+        stem = re.compile(r"refus|takes no job|runs only while|keeps refusing", re.I)
+        needs_none = {
+            "the watch's reads, the caveat in the same text": "(the hook refuses those jobs too, with that same exception)",
+            "the hook file's comment, the caveat after it": "# It refuses the job unless the watch read this repository",
+            "a sleep is delayed, never refused": "(never refuses) a sleep you ask for",
+            "said by the hook of the one job it refused": "Windstorm Repo Minions refused this job before any of its steps",
+            "the end hook's comment, of what was fetched": "downloaded before any hook runs, even for a job the start hook",
+            "look: the tool's own refusal of a public repository": "the tool refuses a public one, and if"}
+        bare = []
+        for text in texts:
+            for said in re.split(r"(?<=[.;])\s|\n", text):
+                if (stem.search(said) and re.search(r"\bjobs?\b", said) and "HOOK_CAVEAT" not in said
+                        and "GitHub refus" not in said and not any(w in said for w in needs_none.values())):
+                    bare.append(said)
+        self.assertEqual(bare, [])
+        for why, words in needs_none.items():  # an entry that names nothing any more is taken off
+            self.assertIn(" ".join(words.split()), " ".join(flat.split()), why)
+
     def test_G5_17_status_says_when_github_last_handed_this_runner_a_job(self):
         # Seen once, on one new private repository (2026-11-23, row R105): a 10-minute schedule did not fire once in
         # an hour, with the runner connected and waiting. A job GitHub never hands over is GitHub's side.
@@ -3946,7 +4009,7 @@ class G5(unittest.TestCase):
         self.assertIn("--private-again", lines[-1])
         code, lines = run_cmd(M.resume, REPO, host=host, gh=StatusGH(private=False), private_again=True)
         self.assertEqual(code, M.EXIT_STOP)
-        self.assertIn("this computer keeps refusing its jobs", lines[-1])
+        self.assertIn("the job hook here keeps refusing its jobs " + M.HOOK_CAVEAT, lines[-1])
         self.assertTrue(M.load_state(host)["runners"][REPO].get("public_stop"))
         host3 = host
         host3.runs[("systemctl", "is-active")] = (3, "inactive\n")
@@ -12499,9 +12562,9 @@ class G6Lock(unittest.TestCase):
         for named, others, words, failed in (
                 (0, 0, None, False),
                 (2, 0, "warn while this command held this tool's record, the watch skipped 2 of its passes (the journal names each). N", False),
-                (1, 1, "the watch skipped 1 of its passes (the journal names each), and 1 more in that time whose holder it could not "
+                (1, 1, "the watch skipped 1 of its passes (the journal names each), and 1 more while it ran whose holder it could not "
                        "name. N", False),
-                (2, 1, "the watch skipped 2 of its passes (the journal names each), and 1 more in that time whose holder it could not "
+                (2, 1, "the watch skipped 2 of its passes (the journal names each), and 1 more while it ran whose holder it could not "
                        "name; at 3 in a row", True),
                 (0, 2, "warn while this command ran, the watch skipped 2 of its passes whose holder it could not name. N", False),
                 (0, 3, "warn while this command ran, the watch skipped 3 of its passes whose holder it could not name; at 3 in a row", True)):
