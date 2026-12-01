@@ -3351,6 +3351,19 @@
    "issue": 439,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "R228",
+   "seen": "2026-12-01, read in public documents, not tried by us: an agent that a person reaches through a chat gateway can run Claude Code underneath, pass its version check, install a skill and tell its person that it is there, while that gateway runs none of our hooks; a person in a chat app cannot type the commands the install text ends with; a second starter could act beside the gateway's own.",
+   "promise": "The README's install section begins with a step 0 for agents: where the person reaches the agent through OpenClaw, Hermes or another gateway or chat app, and not by typing into Claude Code itself, it stops, installs nothing, changes nothing, and tells the person one exact sentence: what this is built for and has not been tried in, and that nothing was installed or changed. The sentence never says it does not work there: that was not seen. No detection is built, and no sentence says this works there. Words only; a test reads the sentence.",
+   "codon": "G8.27",
+   "first_ship_in": "0.1.2",
+   "ship_in": "0.1.2",
+   "test": "test_G8_27_the_readme_tells_an_agent_of_another_kind_first",
+   "owner": "maintainer",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
