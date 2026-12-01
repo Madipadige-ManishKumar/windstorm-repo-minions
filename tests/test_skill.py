@@ -2,11 +2,15 @@
 
 Standard library only. Run: python tests/test_skill.py -v
 """
+import importlib.util
 import io
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -255,6 +259,43 @@ class Skill(unittest.TestCase):
             self.assertEqual(hits(fine), [], fine)
         for rel in ("README.md", os.path.join("skills", "repo-minions", "SKILL.md")):
             self.assertEqual(hits(fread(os.path.join(ROOT, rel))), [], rel)
+
+    def test_G8_26_an_installed_copy_holds_the_skill_and_runs_its_script(self):
+        # Row R220. Leans on a made folder in the place of Claude Code's plugin cache: this whole tree copied to
+        # plugins/cache/(catalog)/(plugin)/(version), as a catalog install of it was seen to lay it. That Claude Code
+        # lists the skill is not read here; it was seen on a stock machine (R220's proven).
+        base = tempfile.mkdtemp()
+        try:
+            copy = os.path.join(base, "plugins", "cache", "the-catalog", "repo-minions", "0123456789ab")
+            shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc"))
+            # the skill stands in the one folder Claude Code reads a manifest-less plugin's skills from
+            here = os.path.join(copy, "skills")
+            self.assertEqual(sorted(os.listdir(here)), ["repo-minions"])
+            skill = os.path.join(here, "repo-minions")
+            t = fread(os.path.join(skill, "SKILL.md"))
+            self.assertEqual(frontmatter(t).get("name"), "repo-minions")
+            self.assertTrue(frontmatter(t).get("description"))
+            # nothing of it starts at a session's start: no hook, no server
+            for n in ("hooks", ".mcp.json", "commands", "agents"):
+                self.assertFalse(os.path.exists(os.path.join(copy, n)), n)
+            # the script the skill names, by the path it names it, from its own folder
+            self.assertIn("`../../scripts/minions.py` from there", t)
+            script = os.path.join(skill, "..", "..", "scripts", "minions.py")
+            self.assertEqual(os.path.realpath(script), os.path.realpath(os.path.join(copy, "scripts", "minions.py")))
+            for cmd in ("look", "setup", "status", "uninstall"):
+                r = subprocess.run([sys.executable, "-I", "-B", "../../scripts/minions.py", cmd, "--help"], cwd=skill,
+                                   capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+                self.assertEqual(r.returncode, 0, (cmd, r.stdout, r.stderr))
+                self.assertIn(f"usage: minions.py {cmd}", r.stdout)
+            # run from there it is known as that plugin, by Claude Code's own list, never by the version folder
+            spec = importlib.util.spec_from_file_location("minions_installed_copy", script)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            self.assertEqual(mod.skill_from(os.path.realpath(script)),
+                             {"plugin": "repo-minions@the-catalog",
+                              "list": os.path.join(os.path.realpath(base), "plugins", "installed_plugins.json")})
+        finally:
+            shutil.rmtree(base, ignore_errors=True)
 
     def test_G8_23_no_step_the_skill_or_the_readme_shows_holds_an_angle_bracket(self):
         # Row R193, its second place: an agent pastes the skill's steps, and a person the README's, and a shell takes
