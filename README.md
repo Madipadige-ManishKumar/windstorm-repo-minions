@@ -215,18 +215,21 @@ The one command that takes them off, in your own terminal:
 - When GitHub lists a run and does not give its jobs, the tool takes that for no jobs. `look` may then say that the
   workflow file is broken, that there is no finished run to read, or that a setting or billing of the account or
   the repository is the cause, at which it stops; its start test may say the same, and `move --verify` may say
-  that a job is not in the run. The jobs were not read: they are on the run's own page on GitHub. Run the same
-  command again later (read in the code, not seen by us on GitHub; issue 437).
+  that a job is not in the run, also where a run has more jobs than GitHub gives in one answer. `status` may say
+  that no job waits for our runner, also where GitHub does not give the list of runs. The jobs were not read: they
+  are on the run's own page on GitHub. Run the same command again later; for a run with more jobs than one answer
+  holds, look at that page (read in the code, not seen by us on GitHub; issue 437).
 - `setup` says "a job here runs only while the watch has read that in the last 15 minutes" (seen by us). It leaves
   out that a job that already ran here can have switched the job hook off. Four more lines leave it out, as read in
   the code: `setup`'s stop after the watch's first pass, the sentence about the hook after three skipped passes, and
-  two stops of `resume`. What is true: the watch is the gate. If the repository is made public, it takes the runner
-  off on GitHub's side at its next pass (up to five minutes, longer while GitHub cannot be reached); until then,
-  where the hook was switched off, nothing on this computer refuses a job, and a job already running finishes.
+  two stops of `resume`. What is true, as read in the code: the watch is the gate. If the repository is made public,
+  it takes the runner off on GitHub's side at its next pass (up to five minutes, longer while GitHub cannot be
+  reached); until then, where the hook was switched off, nothing on this computer refuses a job, and a job already
+  running finishes.
   What helps: `uninstall owner/name` before you make a repository public (issue 434).
 - A command you stop with Ctrl-C can say "interrupted by you during:" and then name a step of the watch instead of
-  its own, and write the same into your record (seen by us). The rest of that sentence holds: run the same command
-  again; `doctor` finishes or undoes a half-done step (issue 435).
+  its own, and write the same into your record (seen by us in 0.1.0; the code is the same in 0.1.1). The rest of
+  that sentence holds: run the same command again; `doctor` finishes or undoes a half-done step (issue 435).
 - The cure of each is due in the next version, 0.1.2.
 
 ## What GitHub charges
