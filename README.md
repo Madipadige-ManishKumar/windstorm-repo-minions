@@ -231,7 +231,8 @@ The one command that takes them off, in your own terminal:
 - A command you stop with Ctrl-C can say "interrupted by you during:" and then name a step of the watch instead of
   its own, and write the same into your record (seen by us in 0.1.0; the code is the same in 0.1.1). The rest of
   that sentence holds: run the same command again; `doctor` finishes or undoes a half-done step (issue 435).
-- The cure of each is due in the next version, 0.1.2.
+- The cure of each is due in the next version, 0.1.2. For a run with more jobs than one answer holds, and for a run
+  already under way, 0.1.2 says that it did not read them; reading them comes in a later version.
 
 ## What GitHub charges
 
