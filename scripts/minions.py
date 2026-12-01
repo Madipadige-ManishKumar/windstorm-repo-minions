@@ -7453,7 +7453,8 @@ def refused_words(gh: GitHub, repo: str, s: int, d) -> str:
     if s != 422:
         return github_next(s, repo, gh=gh)
     own = d.get("message") if isinstance(d, dict) else None
-    return (f"GitHub's own answer: {own if isinstance(own, str) and own else 'none was given'}. Running it again changes "
+    own = own.rstrip(". ") if isinstance(own, str) else ""  # GitHub's sentence may end with its own full stop
+    return (f"GitHub's own answer: {own or 'none was given'}. Running it again changes "
             "nothing: what that answer names must change first")
 
 

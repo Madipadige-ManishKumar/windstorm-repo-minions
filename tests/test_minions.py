@@ -7089,8 +7089,10 @@ class G6(unittest.TestCase):
                             no_cause(said, *(("workflow permission",) if has is None and not until and s in (403, 404) else ()))
                         self.assertEqual("it may be in the repository" in said, not 400 <= s < 500, said)
             with self.subTest(stop="the branch, GitHub's own words", kind=bool(kind)):
-                said, _, prefix = push(kind, refs=(422, {"message": "Reference update failed"}))
-                self.assertIn("GitHub's own answer: Reference update failed", said)
+                said, _, prefix = push(kind, refs=(422, {"message": "Reference update failed."}))
+                self.assertIn("GitHub's own answer: Reference update failed. Running it again changes nothing", said)
+                for d in (None, {}, {"message": None}, {"message": ""}, ["x"]):
+                    self.assertIn("GitHub's own answer: none was given. Running", push(kind, refs=(422, d))[0])
                 no_cause(said)
             # The pull request refused: the branch is asked to go and read back, in three answers, with its name.
             for s, until, words in answers + ((422, None, "GitHub's own answer: x"),):
