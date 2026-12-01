@@ -12339,6 +12339,42 @@ class G6Lock(unittest.TestCase):
             self.assertIn("the watch's next pass reads again by itself", text)
             self.assertEqual(f"at {M.SEEN_PASSES} in a row it ended failed" in text, n >= M.SEEN_PASSES, text)
 
+    def test_G6_46_b_a_skipped_pass_that_named_no_holder_is_said_apart_at_the_commands_end(self):
+        # Row R229. What a command says at its end of the passes its hold made the watch skip goes by the holder's name in
+        # the journal's lines; a pass that could not name one was left out of it, so a smaller number was said, or none.
+        home = made_home()
+        hh = home_host(home)
+        unnamed = f"this pass skipped: {M.UNNAMED} holds this tool's record"
+        M.journal(hh, "watch-held", unnamed)  # before this command: never counted
+
+        def make(named, others):
+            @M.record_guard
+            def drain(host=None, out=None):
+                for line in ([f"this pass skipped: this tool's drain, process {os.getpid()} holds this tool's record"] * named
+                             + [unnamed] * others + ["this pass skipped: process 1 holds this tool's record"]):
+                    M.journal(hh, "watch-held", line)
+                return M.EXIT_OK
+            return drain
+        for named, others, words, failed in (
+                (0, 0, None, False),
+                (2, 0, "warn while this command held this tool's record, the watch skipped 2 of its passes (the journal names each). N", False),
+                (1, 1, "the watch skipped 1 of its passes (the journal names each), and 1 more in that time whose holder it could not "
+                       "name. N", False),
+                (2, 1, "the watch skipped 2 of its passes (the journal names each), and 1 more in that time whose holder it could not "
+                       "name; at 3 in a row", True),
+                (0, 2, "warn while this command ran, the watch skipped 2 of its passes whose holder it could not name. N", False),
+                (0, 3, "warn while this command ran, the watch skipped 3 of its passes whose holder it could not name; at 3 in a row", True)):
+            with self.subTest(named=named, others=others):
+                out = Out()
+                self.assertEqual(make(named, others)(host=home_host(home), out=out), M.EXIT_OK)
+                text = out.getvalue()
+                self.assertEqual("at 3 in a row it ended failed" in text, failed, text)
+                if words is None:
+                    self.assertNotIn("the watch skipped", text)
+                else:
+                    self.assertIn(words, text)
+        self.assertEqual(M.SEEN_PASSES, 3)
+
     def test_G6_36_a_watch_pass_with_its_folder_or_record_gone_says_so_makes_nothing_and_the_next_pass_reads(self):
         # The folder this tool keeps its record and lock in is gone, or the record alone is, when the
         # watch fires. The watch never takes that for a fresh home (it runs only after a setup): each pass says so,
@@ -12446,8 +12482,13 @@ class G6Lock(unittest.TestCase):
             kids.append(k)
         holder, waiter = kids
         ino = os.stat(path).st_ino
-        with open("/proc/locks", encoding="ascii") as f:
-            real = f.read()
+        for _ in range(1000):  # one read of the list can miss a lock that is held (G6.46)
+            with open("/proc/locks", encoding="ascii") as f:
+                real = f.read()
+            if re.search(rf"FLOCK .* {holder.pid} [^ ]*:{ino} ", real):
+                break
+        else:
+            self.fail("the holder's line was in none of 1000 reads of the list")
         made_up = f"1: FLOCK  ADVISORY  WRITE {waiter.pid} 00:99:{ino} 0 EOF\n"  # its lock on another file system
         real_open = open
 
@@ -12461,6 +12502,58 @@ class G6Lock(unittest.TestCase):
             pid, _ = M.lock_holder(fd)
         self.assertEqual(pid, holder.pid, "the process whose descriptor of this file holds the lock")
         self.assertNotEqual(pid, waiter.pid)
+
+    def test_G6_46_the_holder_is_named_when_one_read_of_the_list_of_locks_missed_it(self):
+        # Row R229. The kernel's list of locks, read while other locks come and go, can miss one that is held, while
+        # its holder's fdinfo carries it. The list is read again, a fixed number of times, then "could not name" is said.
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        path = os.path.join(d, M.LOCK_NAME)
+        open(path, "w").close()
+        code = ("import fcntl, os, sys, time; fd = os.open(sys.argv[1], os.O_RDWR); fcntl.flock(fd, fcntl.LOCK_EX); "
+                "print('ready', flush=True); time.sleep(60)")
+        k = subprocess.Popen([sys.executable, "-I", "-c", code, path], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(close_pipes, k)
+        self.addCleanup(k.wait)
+        self.addCleanup(k.kill)
+        self.assertEqual(k.stdout.readline().strip(), "ready")
+        fd = os.open(path, os.O_RDWR)
+        self.addCleanup(os.close, fd)
+        line = f"1: FLOCK  ADVISORY  WRITE {k.pid} 00:99:{os.stat(path).st_ino} 0 EOF\n"
+        other = f"2: FLOCK  ADVISORY  WRITE {k.pid} 00:99:1 0 EOF\n"
+        real_open = open
+        for missed, named in ((0, k.pid), (1, k.pid), (4, k.pid), (5, None), (99, None)):
+            reads = []
+
+            def fake_open(name, *a, **kw):
+                if name == "/proc/locks":
+                    reads.append(name)
+                    return io.StringIO(other + (line if len(reads) > missed else ""))
+                return real_open(name, *a, **kw)
+            with self.subTest(missed=missed), mock.patch.object(M, "open", fake_open, create=True):
+                self.assertEqual(M.lock_holder(fd)[0], named)
+                self.assertEqual(len(reads), min(missed + 1, 5), "read again only until the holder is named, 5 times at most")
+
+        def no_list(name, *a, **kw):
+            if name == "/proc/locks":
+                reads.append(name)
+                raise PermissionError(13, "Permission denied")
+            return real_open(name, *a, **kw)
+        reads = []
+        with mock.patch.object(M, "open", no_list, create=True):
+            self.assertEqual(M.lock_holder(fd), (None, ""))
+        self.assertEqual(len(reads), 1, "a list that cannot be read is not asked again")
+
+        def slow_list(name, *a, **kw):
+            if name == "/proc/locks":
+                reads.append(name)
+                clock[0] += 0.3
+                return io.StringIO(other)
+            return real_open(name, *a, **kw)
+        reads, clock = [], [100.0]
+        with mock.patch.object(M, "open", slow_list, create=True), mock.patch.object(M.time, "monotonic", lambda: clock[0]):
+            self.assertEqual(M.lock_holder(fd), (None, ""))
+        self.assertEqual(len(reads), 2, "no read is begun after half a second")
 
     def test_G6_36_a_download_that_trickles_ends_within_its_bound_plus_one_read(self):
         # The runner's download is inside the hold, so its bound must hold on a line that trickles. A

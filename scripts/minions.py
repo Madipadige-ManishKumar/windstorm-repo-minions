@@ -2502,6 +2502,7 @@ _LEND = {"sock": None, "thread": None, "took": False, "end": None}
 LOCK_WAIT_S = 60  # a command run by hand waits this long for another of this tool's commands to end
 LOCK_SAY_AFTER_S = 3  # and says what it waits for after this long
 LOCK_POLL_S = 0.25
+LOCK_LIST_READS, LOCK_LIST_S = 5, 0.5  # R229: reads of the kernel's list of locks before "could not name" is said
 _LOCK = {"fd": None, "lent": False, "readonly": False, "held_by": "", "made": ()}
 
 
@@ -2567,15 +2568,22 @@ def lock_holder(fd: int) -> tuple[int | None, str]:
     when that process's own descriptor of this very file holds it (its /proc/PID/fd read by stat: device and inode
     as stat gives them; that descriptor's fdinfo carries the FLOCK line). No device number of /proc/locks is compared: on btrfs it is not the one stat gives. Its
     command: the first word of its own argument list that is one of this tool's commands (never an argument).
-    (None, "") when it cannot be named; nothing is decided by the name, it is only said."""
+    (None, "") when it cannot be named. The name is only said, and counted: a command says at its end how many passes
+    its hold made the watch skip by the passes that named it (my_hold_skipped). R229: the list, read while
+    other locks come and go, can miss a lock that is held; it is read again, LOCK_LIST_READS times at most
+    and not after LOCK_LIST_S seconds."""
+    pid, end = None, time.monotonic() + LOCK_LIST_S
     try:
         st = os.fstat(fd)
-        with open("/proc/locks", encoding="ascii", errors="replace") as f:
-            pids = [int(x[4]) for x in (line.split() for line in f)
-                    if len(x) > 5 and x[1] == "FLOCK" and x[4].isdigit() and x[5].rsplit(":", 1)[-1] == str(st.st_ino)]
+        for _ in range(LOCK_LIST_READS):
+            with open("/proc/locks", encoding="ascii", errors="replace") as f:
+                pids = [int(x[4]) for x in (line.split() for line in f)
+                        if len(x) > 5 and x[1] == "FLOCK" and x[4].isdigit() and x[5].rsplit(":", 1)[-1] == str(st.st_ino)]
+            pid = next((p for p in dict.fromkeys(pids) if p != os.getpid() and holds_open(p, st)), None)
+            if pid or time.monotonic() > end:
+                break
     except (OSError, ValueError):
         return None, ""
-    pid = next((p for p in dict.fromkeys(pids) if p != os.getpid() and holds_open(p, st)), None)
     name = ""
     if pid:
         try:
@@ -2607,10 +2615,13 @@ def holds_open(pid: int, st: os.stat_result) -> bool:
     return False
 
 
+UNNAMED = "another process, which this tool could not name"
+
+
 def holder_words(fd: int) -> str:
     pid, name = lock_holder(fd)
     if pid is None:
-        return "another process, which this tool could not name"
+        return UNNAMED
     return f"this tool's {name}, process {pid}" if name else f"process {pid}"
 
 
@@ -2829,27 +2840,31 @@ def journal_size(host: Host) -> int:
         return 0
 
 
-def my_hold_skipped(host: Host, since: int) -> int:
+def my_hold_skipped(host: Host, since: int) -> tuple[int, int]:
     """R208: the watch's passes this command's own hold made it skip: the skipped-pass lines
-    journaled after `since` (the journal's size when this command began) that name this process as the holder."""
-    mine = f"process {os.getpid()} holds this tool's record"
+    journaled after `since` (the journal's size when this command began) that name this process as the holder.
+    R229: and those after `since` that could name no holder, which may be this command's."""
+    mine, none = (f"{who} holds this tool's record".encode() for who in (f"process {os.getpid()}", UNNAMED))
     try:
         with open(os.path.join(host.state_dir(), "journal.log"), "rb") as f:
             f.seek(since)
-            return sum(1 for b in f if b" watch-held " in b and mine.encode() in b)
+            held = [b for b in f if b" watch-held " in b]
     except OSError:
-        return 0
+        return 0, 0
+    return sum(mine in b for b in held), sum(none in b for b in held)
 
 
 def say_my_hold_skipped(host: Host, out, since: int) -> None:
-    n = my_hold_skipped(host, since)
-    if not n:
+    n, unnamed = my_hold_skipped(host, since)
+    if not n and not unnamed:
         return
     Report(out).warn(
-        f"while this command held this tool's record, the watch skipped {n} of its passes (the journal names each)"
+        (f"while this command held this tool's record, the watch skipped {n} of its passes (the journal names each)"
+         + (f", and {unnamed} more in that time whose holder it could not name" if unnamed else "") if n else
+         f"while this command ran, the watch skipped {unnamed} of its passes whose holder it could not name")
         + (f"; at {SEEN_PASSES} in a row it ended failed, and meanwhile the job hook here refused a job once the "
            f"watch's last read of its repository was {SEEN_PASSES} passes old ({cmd('status')} names any job it "
-           "refused, to run again)" if n >= SEEN_PASSES else "")
+           "refused, to run again)" if n + unnamed >= SEEN_PASSES else "")
         + ". Nothing else is for you to do: the watch's next pass reads again by itself")
 
 
