@@ -1808,7 +1808,7 @@
    "first_ship_in": "0.1.0",
    "ship_in": "0.1.0",
    "test": "test_G2_14_setup_takes_only_a_runner_user_it_made",
-   "proven": "",
+   "proven": "2026-11-27, a stock Ubuntu 24.04.5 virtual machine and the private proof repository, at the tag v0.1.0, seen once, steered and partial. Steered: a user of the runner's name, made by root outside this tool. `setup` stopped on it twice with the same words, exit 2, before any admin step (sudo asked 0 times, no unit made, nothing on GitHub), and named the user and that the record here does not name it. `uninstall --all`, exit 0, left the user and its home, saying it never removes a user its record does not show it made. Partial: the first `look` before it named no such user (it ended 3 for the start test only), and a user whose answer could not be read was not walked.",
    "issue": 322,
    "moved_why": "",
    "moved_by_person": ""
@@ -1822,7 +1822,7 @@
    "first_ship_in": "0.1.0",
    "ship_in": "0.1.0",
    "test": "test_G6_17_the_last_uninstall_leaves_nothing_of_the_runner_user_alive_or_scheduled",
-   "proven": "",
+   "proven": "2026-11-27, a stock Ubuntu 24.04.5 virtual machine and the private proof repository, at the tag v0.1.0, seen once, partial. The plain leave of the last runner: held, drained, the service stopped; no process of the user, no crontab, no at job, no linger and no file of the user's in the public temporary folders, then the user removed; each was said as read back. Partial: what holds, or sits in, a thing the tool did not make, and a step of the leave that fails, were not walked.",
    "issue": 323,
    "moved_why": "",
    "moved_by_person": ""
@@ -1906,7 +1906,7 @@
    "first_ship_in": "0.1.0",
    "ship_in": "0.1.0",
    "test": "test_G6_19_a_foreign_file_does_not_stop_a_leave",
-   "proven": "",
+   "proven": "2026-11-27, a stock Ubuntu 24.04.5 virtual machine and the private proof repository, at the tag v0.1.0, seen once, steered and partial. Steered: root's files in a work folder of the runner user (one with a name holding a line feed, a tab, a backtick and a dollar sign; the odd name was shown changed) and folders of the runner user without write rights. `uninstall` of the last runner ended 0: root's file was the same by its sum before and after, what the runner user had made was gone whatever its mode, and what stayed was named, with why; the user was gone and what stayed was handed to root. Partial: a record or an owner that could not be read, a right given to the runner user later, more than five things that stay, and root's own list as an attacker writes it, were not walked.",
    "issue": 329,
    "moved_why": "",
    "moved_by_person": ""
@@ -1949,7 +1949,7 @@
    "first_ship_in": "0.1.0",
    "ship_in": "0.1.0",
    "test": "test_G2_20_setup_records_the_system_packages_the_dependency_script_added",
-   "proven": "",
+   "proven": "2026-11-27, a stock Ubuntu 24.04.5 virtual machine and the private proof repository, at the tag v0.1.0, seen once, partial. The three packages the runner's dependency script added were said as added while it ran in `setup`'s line, in the journal and in the census, kept with why and no command; a second `setup` of the same computer said no system packages were added, and the census said none. Partial: a list not read, and a later setup over an unread one, were not walked.",
    "issue": 332,
    "moved_why": "",
    "moved_by_person": ""
@@ -2049,7 +2049,7 @@
    "ship_in": "0.1.0",
    "test": "test_G1_18_the_login_read_has_three_answers",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-11-27, a stock Ubuntu 24.04.5 virtual machine and the private proof repository, at the tag v0.1.0, seen once, steered and partial. Steered: each answer was made by the person's own environment for one command, with gh's own answer read beside it. With 200, `look` said the account, from gh's answer; with 401, it said need you, `gh auth login` and the HTTP 401; with GitHub not reachable (a closed proxy port), it stopped with gh's own line about the proxy and what must change, and did not print gh's last lines about logging in. Partial: need you at exit 4 was not seen.",
    "issue": 339,
    "moved_why": "",
    "moved_by_person": ""
@@ -2063,7 +2063,7 @@
    "ship_in": "0.1.0",
    "test": "test_G5_21_the_watch_starts_python_isolated",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-11-27, a stock Ubuntu 24.04.5 virtual machine and the private proof repository, at the tag v0.1.0, seen once, steered. Steered: a usercustomize.py that raises, in the person's site-packages. A plain `python3` failed with it and `python3 -I` did not; two real timer passes of the watch ran whole with it in place, the unit's own start line holding -I, and `status` ended 0; the file was then removed, and read back as gone. Every other start of Python in the tool is held by the test, which reads the source.",
    "issue": 340,
    "moved_why": "",
    "moved_by_person": ""
@@ -2166,7 +2166,7 @@
    "ship_in": "0.1.0",
    "test": "test_G5_24_a_restart_hold_ends_when_the_person_resumes_or_drains_by_name",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-11-27, a stock Ubuntu 24.04.5 virtual machine and the private proof repository, at the tag v0.1.0, seen once, partial. Over two real restarts of the machine: a hold put by `drain --restart` was lifted by the first whole pass after the boot and a job then ran; `resume` ended the hold (the status words said 0), `drain` by name made the person's hold, and after the second restart it was still held, with no lift in the journal; `resume` after it ended that hold. Partial: a runner already held before `drain --restart`, `uninstall REPO` ending the hold, and a restart held for two repositories, were not walked.",
    "issue": 313,
    "moved_why": "",
    "moved_by_person": ""
@@ -2253,7 +2253,7 @@
    "ship_in": "0.1.0",
    "test": "test_G1_19_a_login_the_watch_cannot_read_stops_before_the_first_write",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-11-24, a stock Ubuntu 24.04.5 virtual machine and the private proof repository, at 55babf6, 174 commits before v0.1.0, seen once, steered and partial, not seen at the tag's code. Steered: a keyring started by hand, and the step `gh auth login --insecure-storage` made with a token on standard input, not as printed. With the login kept in the keyring, `look` stopped, exit 2, naming where it is kept, the one step and five things to hear first (the promise's six were not all there at that head); `setup` stopped, exit 2, for there being no look yet. Nothing was made on the computer or on GitHub, read before and after. After the step `look` and `setup` ended 3 and 0, and the watch's pass after `setup` ran whole; after a real restart the two passes that followed ran without a session bus and read the login. Not seen: a desktop login, the three states of the watch (no login, no answer, an answer), and the stop of setup on its own read of the login.",
    "issue": 347,
    "moved_why": "",
    "moved_by_person": ""
@@ -2370,6 +2370,7 @@
    "test": "test_G6_28_a_warning_on_standard_error_is_never_part_of_an_answer",
    "owner": "maintainer",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. A claim over every parsed read, held by its test; the cured tool was not run on a computer whose own name does not resolve.",
    "issue": 356,
    "moved_why": "",
    "moved_by_person": ""  },
@@ -2454,7 +2455,7 @@
    "ship_in": "0.1.0",
    "test": "test_G7_19_every_stop_of_uninstall_taken_as_printed_twice_does_not_come_back",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-11-27, a stock Ubuntu 24.04.5 virtual machine and the private proof repository, at the tag v0.1.0, seen once, partial. One stop of `setup` (the runner's name on a user this tool did not make) was taken as printed twice, with nothing changed between, and gave the same words with exit 2 each time; what must change is in its words. The claim over every stop of `uninstall` and of `setup`'s first steps is held by its test and was not seen.",
    "issue": 362,
    "moved_why": "",
    "moved_by_person": ""
@@ -2468,7 +2469,7 @@
    "ship_in": "0.1.0",
    "test": "test_G8_20_a_printed_command_line_quotes_every_path_a_folder_with_a_space",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-11-27, a stock Ubuntu 24.04.5 virtual machine and the private proof repository, at the tag v0.1.0, seen once, partial. The clone was in a folder whose name holds a space. The one printed command line (the `setup` line the person types) was split by a shell's rules with the path as one word, typed as printed, and `setup` ended 0. Setup's own output printed 0 command lines of that kind. Partial: the installed copy's lines and the leave's were not walked.",
    "issue": 363,
    "moved_why": "",
    "moved_by_person": ""
@@ -2555,7 +2556,7 @@
    "ship_in": "0.1.0",
    "test": "test_G2_14_setup_with_the_user_gone_reads_what_it_left_scheduled_before_useradd",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-11-27, a stock Ubuntu 24.04.5 virtual machine and the private proof repository, at the tag v0.1.0, seen once, steered and partial. Steered: a crontab and an at job were planted as the runner user and the user was then removed outside the tool. `uninstall` by name, twice, and `uninstall --all` named both with a command each and deleted neither. `setup` stopped on them after the one admin ask and before useradd (0 useradd lines in the journal); both commands were typed as printed, `setup` then ended 0, and the new user ran none of it in the minutes watched. The kept home first stopped `setup` before the admin ask, by a stop of its own, and was removed first. Partial: `uninstall` with the user there removing both, one that stays, and the answers that could not be read, were not walked.",
    "issue": 369,
    "moved_why": "",
    "moved_by_person": ""
@@ -2569,7 +2570,7 @@
    "ship_in": "0.1.0",
    "test": "test_rule_31_every_line_every_road_printed",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-11-27, a stock Ubuntu 24.04.5 virtual machine and the private proof repository, at the tag v0.1.0, seen once, steered and partial. Steered: one odd name planted by root (a line feed, a tab, a backtick and a dollar sign in it) was shown changed in the census, which said so. Every other line and the watch's journal are held by the test and were not seen.",
    "issue": 371,
    "moved_why": "",
    "moved_by_person": ""
@@ -2730,7 +2731,7 @@
    "ship_in": "0.1.0",
    "test": "test_G8_23_a_printed_step_never_holds_a_name_in_angle_brackets",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-11-27, a stock Ubuntu 24.04.5 virtual machine and the private proof repository, at the tag v0.1.0, seen once, partial. `status` and `doctor` with nothing set up printed 0 lines holding an angle bracket; the placeholder is the plain word and the line's own words say what to put there. Partial: the paste as printed was not seen, nor a limits line, nor the README's and the skill's lines.",
    "issue": 381,
    "moved_why": "",
    "moved_by_person": ""
@@ -2758,7 +2759,7 @@
    "ship_in": "0.1.0",
    "test": "test_G6_32_the_runner_archive_is_ours_by_its_name_on_linux_and_on_a_mac",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-11-27, a stock Ubuntu 24.04.5 virtual machine and the private proof repository, at the tag v0.1.0, seen once, partial. The runner archive was taken by its form and checked in four setups; 0 such names were in the runner's folders after `setup` and 0 on the disk after the leave. Partial: a cut download, another kind of file there, and a Mac's form, were not walked.",
    "issue": 383,
    "moved_why": "",
    "moved_by_person": ""
@@ -2788,6 +2789,7 @@
    "test": "test_G3_8_an_include_job_word_that_matches_no_job_stops_before_any_write",
    "owner": "maintainer",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. An include-job word that matches no job; built and tested, not typed by us against a real repository.",
    "issue": 385,
    "moved_why": "",
    "moved_by_person": ""
@@ -2832,6 +2834,7 @@
    "test": "test_G8_24_a_step_never_carries_a_name_no_command_may_and_every_step_runs_as_printed",
    "owner": "maintainer",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. A workflow file whose name holds a backtick or a dollar sign before a parenthesis; built and tested, no such file was made in a real repository.",
    "issue": 388,
    "moved_why": "",
    "moved_by_person": ""
@@ -2861,6 +2864,7 @@
    "test": "test_G3_11_a_file_whose_jobs_cannot_be_told_apart_is_not_read_and_the_others_go_on",
    "owner": "maintainer",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. A job key written in another valid spelling; built and tested, no such workflow file was made in a real repository.",
    "issue": 390,
    "moved_why": "",
    "moved_by_person": ""
@@ -2903,7 +2907,7 @@
    "ship_in": "0.1.0",
    "test": "test_G6_35_a_record_that_could_not_be_read_is_never_written_over_and_every_command_names_it",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-11-27, a stock Ubuntu 24.04.5 virtual machine and the private proof repository, at the tag v0.1.0, seen once, steered and partial. Steered: the record was made 0 bytes, not UTF-8 at a byte, a folder, or mode 000, and record and copy both cut short. `status` and `setup` each stopped, exit 2, before any change, naming the file and why; the record and its copy were unchanged by size and sum. The watch's real timer, over a record of 0 bytes and over both cut, ended failed with the same words and one journal line each. A record cut short was restored as printed, the copy's own time said, the old file kept under a dated name and named by `uninstall`. Partial: a format wrong at a line (only cut short was walked), a part of another kind, a read that fails later in the same run, and every other command's stop, were not walked.",
    "issue": 393,
    "moved_why": "",
    "moved_by_person": ""
@@ -2931,7 +2935,7 @@
    "ship_in": "0.1.0",
    "test": "test_G6_36_two_real_processes_lose_nothing_and_leave_the_record_and_its_copy_whole",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-11-27, a stock Ubuntu 24.04.5 virtual machine and the private proof repository, at the tag v0.1.0, seen once, steered and partial. Steered: `uninstall` held 400 s at its prompt by hand, then ended by Ctrl-C at the prompt (exit 130); while it stood, the count of passes in the tool's own record (the one source for the count) went from 1 to 3, none skipped. Then `look`, stopped while it held the lock: the journal and `status` each named 2 skipped passes and the holder, the third pass was whole, and the look ended 2. Partial: three skips in a row, a command that waits 60 s, the lock not askable, and the lost-entry case itself, were not walked.",
    "issue": 395,
    "moved_why": "",
    "moved_by_person": ""
@@ -2959,7 +2963,7 @@
    "ship_in": "0.1.0",
    "test": "test_G6_38_road_i_every_command_names_what_was_read_and_none_sends_the_person_to_setup",
    "owner": "maintainer",
-   "proven": "",
+   "proven": "2026-11-27, a stock Ubuntu 24.04.5 virtual machine and the private proof repository, at the tag v0.1.0, seen in three runs, the last one at the tag (the two earlier at a commit holding the same scripts/minions.py, byte for byte), steered and partial. Steered: the record lost. `status`, `doctor`, `drain`, `resume` and `uninstall` each stopped, naming the user and the service; 0 lines named userdel and 0 sent to setup. `uninstall --all` stopped, nothing changed; its printed step was typed, the service disabled, and the leave then ended 0, the service read inactive and disabled after a real restart. userdel was refused with exit 8 while it ran. Partial: setup's own stop on the lost record was not seen (each of the three runs stopped earlier, at no look of it here yet), nor a read that did not answer, nor enabled-runtime.",
    "issue": 397,
    "moved_why": "",
    "moved_by_person": ""
