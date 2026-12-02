@@ -662,8 +662,15 @@ class G1(unittest.TestCase):
         gh = StandIn(self.start, overrides={("GET", f"repos/{REPO}/actions/runs?branch=BRANCH&per_page=5"):
                                             (500, {"message": "boom"})})
         code, lines = look(gh, linux_host(), start=True)
-        self.assertTrue(any("no run appeared within the time limit" in x for x in lines), lines)
+        # R235 (this case, changed: it held "no run appeared within the time limit", for a list nobody could read)
+        self.assertTrue(any("GitHub's list of runs could not be read (HTTP 500)" in x for x in lines), lines)
+        self.assertFalse(any("no run appeared" in x for x in lines), lines)
         self.assertIn(("DELETE", f"repos/{REPO}/git/refs/heads/BRANCH"), gh.calls)
+        # 3a. The list is read and holds no run: then, and only then, no run appeared.
+        gh = StandIn(self.start, overrides={("GET", f"repos/{REPO}/actions/runs?branch=BRANCH&per_page=5"):
+                                            (200, {"workflow_runs": []})})
+        code, lines = look(gh, linux_host(), start=True)
+        self.assertTrue(any("no run appeared within the time limit" in x for x in lines), lines)
         # 3b. The run appears only after the branch is gone: it is cancelled and deleted too.
         seen = {"n": 0}
 
@@ -733,6 +740,28 @@ class G1(unittest.TestCase):
         self.assertIn("warn could not read: organisation secrets", lines)
         _, lines = look(StandIn(self.recent), linux_host())
         self.assertIn("ok no Actions secrets a job of this repository can read", lines)
+
+    def test_G1_25_secrets_that_could_not_be_read_are_not_none(self):
+        reads = {"repository secrets": f"repos/{REPO}/actions/secrets?per_page=100",
+                 "environments": f"repos/{REPO}/environments?per_page=100",
+                 "organisation secrets": f"repos/{REPO}/actions/organization-secrets?per_page=100"}
+        for what, path in reads.items():
+            for answer in ((403, {"message": "no"}), (429, {}), (502, {}), (0, None)):
+                with self.subTest(what=what, answer=answer[0]):
+                    gh = StandIn(self.recent, overrides={("GET", path): answer})
+                    _, lines = look(gh, linux_host())
+                    self.assertFalse([x for x in lines if x.startswith("ok no Actions secrets")], lines)
+                    self.assertTrue([x for x in lines if x.startswith("warn could not read: ") and what in x
+                                     and "does not know whether a job of this repository can read a secret" in x], lines)
+        env = {"total_count": 1, "environments": [{"name": "prod"}]}
+        gh = StandIn(self.recent, overrides={
+            ("GET", f"repos/{REPO}/environments?per_page=100"): (200, env),
+            ("GET", f"repos/{REPO}/environments/prod/secrets?per_page=100"): (403, {"message": "no"})})
+        _, lines = look(gh, linux_host())
+        self.assertFalse([x for x in lines if x.startswith("ok no Actions secrets")], lines)
+        self.assertTrue([x for x in lines if x.startswith("warn could not read: environment prod; this tool does not know")],
+                        lines)
+        # found somewhere and a list not read: the lines stay as they were (G1.5's test reads them)
 
     def test_G1_6_look_surveys_the_computer(self):
         host = linux_host(dirs={"/sys/class/power_supply": ["BAT0"]},
@@ -1141,7 +1170,8 @@ def root_sites(src: str) -> set[tuple[str, str]]:
 def setup_gh(sha, overrides=None):
     o = {("POST", f"repos/{REPO}/actions/runners/registration-token"): (201, {"token": TOKEN,
                                                                            "expires_at": "2026-11-22T23:00:00Z"}),
-         ("GET", f"repos/{REPO}/actions/runners?per_page=100"): runners_answer()}
+         ("GET", f"repos/{REPO}/actions/runners?per_page=100"): runners_answer(),
+         ("GET", f"repos/{REPO}/actions/runs?status=queued&per_page=50"): (200, {"total_count": 0, "workflow_runs": []})}
     o.update(overrides or {})
     return StandIn(setup_rows(sha), o)
 
@@ -3642,6 +3672,69 @@ class G5(unittest.TestCase):
                           "nothing on this computer refuses a job, and a job already running finishes"):
                 self.assertIn(words, text, p)
 
+    def test_G5_30_each_of_the_six_texts_carries_the_hook_caveat(self):
+        # R232: R133's caveat was missing where the words were others than "hook here refuses". Each text is named
+        # whole, as the tool's source gives it with its parts joined; a wider finder sees that no other text says it.
+        sys_path = os.path.join(ROOT, "scripts", "minions.py")
+        tree = ast.parse(_read(sys_path))
+        parent = {c: n for n in ast.walk(tree) for c in ast.iter_child_nodes(n)}
+
+        def joined(n):  # a text with its parts; a value in it is {name}
+            if isinstance(n, ast.Constant):
+                return n.value if isinstance(n.value, str) else "{}"
+            if isinstance(n, ast.JoinedStr):
+                return "".join(joined(v) for v in n.values)
+            if isinstance(n, ast.FormattedValue):
+                return "{" + ast.unparse(n.value) + "}"
+            if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Add):
+                return joined(n.left) + joined(n.right)
+            if isinstance(n, ast.IfExp):
+                return joined(n.body) + " / " + joined(n.orelse)
+            return "{" + ast.unparse(n) + "}"
+        texts = []
+        for n in ast.walk(tree):
+            up = parent.get(n)
+            if not isinstance(n, (ast.Constant, ast.JoinedStr, ast.BinOp, ast.IfExp)) or isinstance(up, ast.Expr):
+                continue
+            if isinstance(up, (ast.JoinedStr, ast.FormattedValue)) or (isinstance(up, ast.IfExp) and n is not up.test) or (
+                    isinstance(up, ast.BinOp) and isinstance(up.op, ast.Add)):
+                continue
+            if not isinstance(n, ast.Constant) or isinstance(n.value, str):
+                texts.append(joined(n))
+        six = ("a job that already ran here can have switched this hook off; the watch is the gate.",
+               "The job hook here takes no job of it {HOOK_CAVEAT} until the watch can",
+               "the job hook here lets a job run only while the watch has read that in the last "
+               "{SEEN_PASSES * every_s // 60} minutes {HOOK_CAVEAT}",
+               "meanwhile the job hook here refused a job {HOOK_CAVEAT} once the watch's last read of its repository was "
+               "{SEEN_PASSES} passes old",
+               "was not private at {mine['public_stop']['time']}, so the job hook here refuses its jobs {HOOK_CAVEAT}. ",
+               "(HTTP {s}): the job hook here keeps refusing its jobs {HOOK_CAVEAT}. ")
+        flat = "\n".join(texts)
+        folded_hook = " ".join(next(x for x in texts if "job started (G4.4" in x).replace("\n# ", " ").split())
+        for text in six:
+            where = folded_hook if text.startswith("a job that already") else flat
+            self.assertEqual(where.lower().count(text.lower()), 1, text)
+        self.assertEqual(M.HOOK_CAVEAT, "(unless a job that already ran here switched that hook off)")
+        # The finder: every sentence of the tool's texts that says, of a job, one of the stems. Each is the caveat's own
+        # text, or on this list with why it needs none.
+        stem = re.compile(r"refus|takes no job|runs only while|keeps refusing", re.I)
+        needs_none = {
+            "the watch's reads, the caveat in the same text": "(the hook refuses those jobs too, with that same exception)",
+            "the hook file's comment, the caveat after it": "# It refuses the job unless the watch read this repository",
+            "a sleep is delayed, never refused": "(never refuses) a sleep you ask for",
+            "said by the hook of the one job it refused": "Windstorm Repo Minions refused this job before any of its steps",
+            "the end hook's comment, of what was fetched": "downloaded before any hook runs, even for a job the start hook",
+            "look: the tool's own refusal of a public repository": "the tool refuses a public one, and if"}
+        bare = []
+        for text in texts:
+            for said in re.split(r"(?<=[.;])\s|\n", text):
+                if (stem.search(said) and re.search(r"\bjobs?\b", said) and "HOOK_CAVEAT" not in said
+                        and "GitHub refus" not in said and not any(w in said for w in needs_none.values())):
+                    bare.append(said)
+        self.assertEqual(bare, [])
+        for why, words in needs_none.items():  # an entry that names nothing any more is taken off
+            self.assertIn(" ".join(words.split()), " ".join(flat.split()), why)
+
     def test_G5_17_status_says_when_github_last_handed_this_runner_a_job(self):
         # Seen once, on one new private repository (2026-11-23, row R105): a 10-minute schedule did not fire once in
         # an hour, with the runner connected and waiting. A job GitHub never hands over is GitHub's side.
@@ -3681,7 +3774,8 @@ class G5(unittest.TestCase):
         # The queue: only jobs asking for our labels count; the oldest's age.
         self.assertIn(f"ok queue for {REPO}: 1 job(s) waiting for our runner, the oldest for 4 min", lines)
         gh = StatusGH()
-        self.assertIn(f"ok queue for {REPO}: no job waiting for our runner", run_cmd(M.status, REPO, host=host, gh=gh)[1])
+        self.assertIn(f"ok queue for {REPO}: no run that has not begun has a job waiting for our runner (runs already "
+                      "under way are not read)", run_cmd(M.status, REPO, host=host, gh=gh)[1])
 
     def test_G5_1_status_never_says_idle_from_a_job_process_read_that_could_not_answer(self):
         # Row R170 (AN ERROR IS NEVER AN ABSENCE), read in the code 2026-11-24: status took a pgrep that could not answer (an exit other
@@ -3939,7 +4033,7 @@ class G5(unittest.TestCase):
         self.assertIn("--private-again", lines[-1])
         code, lines = run_cmd(M.resume, REPO, host=host, gh=StatusGH(private=False), private_again=True)
         self.assertEqual(code, M.EXIT_STOP)
-        self.assertIn("this computer keeps refusing its jobs", lines[-1])
+        self.assertIn("the job hook here keeps refusing its jobs " + M.HOOK_CAVEAT, lines[-1])
         self.assertTrue(M.load_state(host)["runners"][REPO].get("public_stop"))
         host3 = host
         host3.runs[("systemctl", "is-active")] = (3, "inactive\n")
@@ -6903,6 +6997,146 @@ class G6(unittest.TestCase):
         self.assertIn("spent until 23:23Z", folded(rep.lines)[-1])
         self.assertNotIn("check the name", folded(rep.lines)[-1])
 
+    def test_G7_20_the_stops_and_the_branch_line_name_githubs_answer_by_what_it_was(self):
+        # R230: four stops gave a cause they had not read, and "the branch was deleted again" was not read back.
+        # Each is asked itself, with every kind of answer; a cause is said only where it is what GitHub answered.
+        limit = M.parse_stamp("2026-12-01T17:30:00Z")
+        answers = ((401, None, "refused the login gh saved"), (403, None, "admin rights on"),
+                   (404, None, "is not there for this login"), (429, None, "named no time"),
+                   (500, None, "trouble on GitHub's side"), (502, None, "trouble on GitHub's side"),
+                   (0, None, "trouble on GitHub's side"), (403, limit, "is spent until 17:30Z"),
+                   (429, limit, "is spent until 17:30Z"))
+        unread = ("check the name and that your login", "offers no runner", "Make it private on GitHub",
+                  "workflow permission", "was deleted again", "refused the branch")
+
+        def no_cause(said, *but):
+            self.assertFalse([w for w in unread if w in said and w not in but], said)
+
+        for s, until, words in answers:
+            with self.subTest(stop="look's read of the repository", answer=s, limit=bool(until)):
+                gh, rep = StandIn([], {("GET", f"repos/{REPO}"): (s, {"message": "x"})}), M.Report(Out())
+                gh.limited_until = until
+                self.assertIsNone(M.check_repository(gh, linux_host(), REPO, rep))
+                said = folded(rep.lines)[-1]
+                self.assertIn(words, said)
+                no_cause(said)
+            with self.subTest(stop="setup's list of runners", answer=s, limit=bool(until)):
+                gh = StandIn([], {("GET", f"repos/{REPO}/actions/runners/downloads"): (s, {"message": "x"})})
+                gh.limited_until, rep = until, M.Report(Out())
+                self.assertIsNone(M.runner_release(gh, REPO, linux_host(), rep))
+                said = folded(rep.lines)[-1]
+                self.assertIn(f"could not read GitHub's list of runners to download (HTTP {s})", said)
+                self.assertIn(words, said)
+                no_cause(said)
+            with self.subTest(stop="resume --private-again", answer=s, limit=bool(until)):
+                host, _ = g5_host(worker=True)
+                refuse_sudo(host)
+                run_cmd(M.watch, host=host, gh=StatusGH(private=False, busy=True))
+                host._answer = host.answer_with_sudo
+                gh = StatusGH(private=False)
+                real = gh.api
+                gh.api = lambda m, p, b=None: (s, {"message": "x"}) if (m, p) == ("GET", f"repos/{REPO}") else real(m, p, b)
+                gh.limited_until = until
+                code, lines = run_cmd(M.resume, REPO, host=host, gh=gh, private_again=True)
+                self.assertEqual(code, M.EXIT_STOP, lines)
+                self.assertIn(f"whether {REPO} is private could not be read (HTTP {s})", lines[-1])
+                self.assertIn("the job hook here keeps refusing its jobs " + M.HOOK_CAVEAT, lines[-1])
+                self.assertIn(words, lines[-1])
+                no_cause(lines[-1])
+        # Read, and the answer is the cause: then, and only then, it is said.
+        with self.subTest(stop="read, and the cause is what was read"):
+            gh, rep = StandIn([], {("GET", f"repos/{REPO}/actions/runners/downloads"): (200, [])}), M.Report(Out())
+            self.assertIsNone(M.runner_release(gh, REPO, linux_host(), rep))
+            self.assertIn("GitHub's list of runners was read and offers none for linux x64", folded(rep.lines)[-1])
+            gh, rep = StandIn([], {("GET", f"repos/{REPO}/actions/runners/downloads"): (200, {"message": "x"})}), M.Report(Out())
+            self.assertIsNone(M.runner_release(gh, REPO, linux_host(), rep))
+            self.assertIn("could not read GitHub's list of runners", folded(rep.lines)[-1])
+            host, _ = g5_host(worker=True)
+            refuse_sudo(host)
+            run_cmd(M.watch, host=host, gh=StatusGH(private=False, busy=True))
+            host._answer = host.answer_with_sudo
+            code, lines = run_cmd(M.resume, REPO, host=host, gh=StatusGH(private=False), private_again=True)
+            self.assertIn(f"GitHub says {REPO} is not private", lines[-1])
+            self.assertIn("Make it private on GitHub, then run the same command again", lines[-1])
+            gh = StatusGH(private=False)
+            real = gh.api
+            gh.api = lambda m, p, b=None: (200, {"name": "x"}) if (m, p) == ("GET", f"repos/{REPO}") else real(m, p, b)
+            code, lines = run_cmd(M.resume, REPO, host=host, gh=gh, private_again=True)
+            self.assertEqual(code, M.EXIT_STOP)
+            self.assertIn(f"whether {REPO} is private is not said in its answer (HTTP 200)", lines[-1])
+            no_cause(lines[-1])
+
+        # The two pushes of move, and of uninstall's put-back.
+        no_workflow = SCOPES.replace(", 'workflow'", "")
+        scopes = ((SCOPES, True), (no_workflow, False), (None, None))  # it has the permission, it has not, not read
+
+        def push(kind, refs=(201, {}), pulls=(201, {"number": 1}), delete=(204, None), after=(404, {}), until=None,
+                 scope=SCOPES):
+            base = f"repos/{REPO}"
+            host = linux_host(runs={} if scope is not None else {("gh", "auth", "status"): (1, "x"),
+                                                                 ("gh", "api", "-i", "user"): (1, "x")})
+            if scope is not None:
+                host.runs[("gh", "auth", "status")] = (0, scope)
+            prefix = kind["prefix"] if kind else M.MOVE_BRANCH_PREFIX
+            calls = []
+
+            class G(StandIn):
+                def api(self, method, path, body=None):
+                    calls.append((method, path))
+                    if prefix in path:
+                        return delete if method == "DELETE" else after
+                    return StandIn.api(self, method, path, body)
+            gh = G([], {("GET", f"{base}/git/ref/heads/main"): (200, {"object": {"sha": "t"}}),
+                        ("GET", f"{base}/git/commits/t"): (200, {"tree": {"sha": "r"}}),
+                        ("POST", f"{base}/git/blobs"): (201, {"sha": "b"}), ("POST", f"{base}/git/trees"): (201, {"sha": "t"}),
+                        ("POST", f"{base}/git/commits"): (201, {"sha": "c"}), ("POST", f"{base}/git/refs"): refs,
+                        ("POST", f"{base}/pulls"): pulls})
+            gh.limited_until, rep = until, M.Report(Out())
+            self.assertIsNone(M.open_move_pr(gh, host, REPO, "main", {".github/workflows/ci.yml": CI_YML}, "b", rep, kind))
+            self.assertTrue(rep.stopped)
+            return folded(rep.lines)[-1], calls, prefix
+
+        for kind in (None, M.PUT_BACK_PR):
+            for s, until, words in answers:
+                for scope, has in scopes:
+                    with self.subTest(stop="the branch", kind=bool(kind), answer=s, limit=bool(until), has=has):
+                        said, _, prefix = push(kind, refs=(s, {"message": "x"}), until=until, scope=scope)
+                        self.assertIn(f"branch {prefix}", said)
+                        self.assertIn(f"(HTTP {s})", said)
+                        if not until and s in (403, 404) and has is False:  # the scopes were read: that is the cause
+                            self.assertIn("which your login does not have (its scopes, read now)", said)
+                            self.assertNotIn(words, said)
+                        else:
+                            self.assertIn(words, said)
+                            no_cause(said, *(("workflow permission",) if has is None and not until and s in (403, 404) else ()))
+                        self.assertEqual("it may be in the repository" in said, not 400 <= s < 500, said)
+            with self.subTest(stop="the branch, GitHub's own words", kind=bool(kind)):
+                said, _, prefix = push(kind, refs=(422, {"message": "Reference update failed."}))
+                self.assertIn("GitHub's own answer: Reference update failed. Running it again changes nothing", said)
+                for d in (None, {}, {"message": None}, {"message": ""}, ["x"]):
+                    self.assertIn("GitHub's own answer: none was given. Running", push(kind, refs=(422, d))[0])
+                no_cause(said)
+            # The pull request refused: the branch is asked to go and read back, in three answers, with its name.
+            for s, until, words in answers + ((422, None, "GitHub's own answer: x"),):
+                for delete in ((204, None), (403, {}), (429, {}), (502, {}), (0, None)):
+                    for after, left in (((404, {}), "was deleted again, read back gone"),
+                                        ((200, {}), "is still in the repository: delete it on GitHub by hand"),
+                                        ((502, {}), "is gone could not be read"), ((0, None), "is gone could not be read"),
+                                        ((403, {}), "is gone could not be read")):
+                        with self.subTest(stop="the pull request", kind=bool(kind), answer=s, limit=bool(until),
+                                          delete=delete[0], after=after[0]):
+                            said, calls, prefix = push(kind, pulls=(s, {"message": "x"}), delete=delete, after=after,
+                                                       until=until)
+                            self.assertRegex(said, rf"the branch {prefix}[0-9a-f]{{8}} ")
+                            self.assertIn(left, said)
+                            self.assertEqual("deleted again" in said, after[0] == 404, said)
+                            self.assertIn(words, said)
+                            self.assertRegex(said, G8Words.NEXT)
+                            no_cause(said, "was deleted again")  # a pull request needs no workflow permission
+                            self.assertEqual([m for m, p in calls if prefix in p][:2], ["DELETE", "GET"])
+            said, _, _ = push(kind, pulls=(403, {"message": "x"}), scope=no_workflow)
+            self.assertNotIn("workflow permission", said)
+
     def test_G7_19_every_stop_of_setups_first_steps_taken_as_printed_twice_does_not_come_back(self):
         # R174: the same for setup's first steps: the look, the runner user, its home, the Enter and the admin password.
         home = f"/home/{M.RUNNER_USER}"
@@ -7780,13 +8014,235 @@ class G8(unittest.TestCase):
         line = out.getvalue().strip()
         self.assertTrue(line.startswith("stop the tool itself failed: RuntimeError: a stand-in surprise"), line)
         self.assertIn("The journal's last step: register o/r as box-1", line)
-        # 130: interrupted. The journal says which step it was on.
+        # 130: interrupted. The journal says which step it was on: a step this command wrote itself (R233).
         out = Out()
-        with mock.patch.object(M, "move", side_effect=KeyboardInterrupt):
+
+        def stopped_in_a_step(*_, **__):
+            M.journal(host, "register", "o/r as box-1")
+            raise KeyboardInterrupt
+        with mock.patch.object(M, "move", side_effect=stopped_in_a_step):
             self.assertEqual(M.main(["move", REPO], host=host, out=out), 130)
         self.assertIn("interrupted by you during: register o/r as box-1", out.getvalue())
         with open(os.path.join(host.state_dir(), "journal.log"), encoding="utf-8") as f:
             self.assertIn("interrupted by you, during: register o/r as box-1", f.read().splitlines()[-1])
+
+    def test_G1_25_jobs_that_could_not_be_read_are_not_no_jobs(self):
+        # R235: a run's jobs are read in three answers. Not read is never told as none: not a broken workflow file,
+        # not the account's setting or billing, not "no finished run", not "not in run N".
+        told = ("is broken", "made no job", "setting or billing", "no finished run", "did not start the run", "not in run",
+                "skipped by a condition", "no run appeared")
+        limit = M.dt.datetime(2026, 12, 1, 17, 30, tzinfo=M.dt.timezone.utc)
+        answers = ((403, limit, "API limit"), (429, limit, "API limit"), (401, None, "HTTP 401"), (404, None, "HTTP 404"),
+                   (403, None, "rights"), (429, None, "HTTP 429"), (500, None, "HTTP 500"), (502, None, "HTTP 502"),
+                   (0, None, "HTTP 0"), ("a 200 without its list", None, "HTTP 200"))
+
+        def answered(s):
+            return (200, {"message": "x"}) if s == "a 200 without its list" else (s, {"message": "x"})
+        for concl in ("failure", "success", "startup_failure"):
+            for s, until, words in answers:
+                with self.subTest(place="recent runs", concl=concl, answer=s):
+                    gh = StandIn([], overrides={
+                        ("GET", f"repos/{REPO}/actions/runs?per_page=10"): (200, {"workflow_runs": [
+                            {"id": 7, "status": "completed", "conclusion": concl, "path": ".github/workflows/ci.yml",
+                             "created_at": "2026-12-01T10:00:00Z"}]}),
+                        ("GET", f"repos/{REPO}/actions/runs/7/jobs"): answered(s)})
+                    gh.limited_until, rep = until, M.Report(Out())
+                    self.assertTrue(M.recent_runs(gh, REPO, rep))
+                    said = " ".join(folded(rep.lines))
+                    self.assertIn("the jobs of run 7 could not be read", said)
+                    self.assertIn(words, said)
+                    self.assertFalse([w for w in told if w in said], said)
+                with self.subTest(place="start test", concl=concl, answer=s):
+                    gh = StandIn([], overrides={
+                        ("POST", f"repos/{REPO}/git/blobs"): (201, {"sha": "b"}),
+                        ("POST", f"repos/{REPO}/git/trees"): (201, {"sha": "t"}),
+                        ("POST", f"repos/{REPO}/git/commits"): (201, {"sha": "c"}),
+                        ("POST", f"repos/{REPO}/git/refs"): (201, {}),
+                        ("GET", f"repos/{REPO}/actions/runs?branch=BRANCH&per_page=5"): (200, {"workflow_runs": [
+                            {"id": 7, "status": "completed", "conclusion": concl, "path": ".github/workflows/x.yml"}]}),
+                        ("GET", f"repos/{REPO}/actions/runs/7"): (404, {}),
+                        ("GET", f"repos/{REPO}/actions/runs/7/jobs"): answered(s)})
+                    gh.limited_until, rep = until, M.Report(Out())
+                    self.assertTrue(M.start_test(gh, linux_host(), REPO, rep, wait_s=5, poll_s=5))
+                    said = " ".join(folded(rep.lines))
+                    self.assertIn("start test: the jobs of run 7 could not be read", said)
+                    self.assertIn(words, said)
+                    self.assertFalse([w for w in told if w in said], said)
+        # Read and none stays what it was: the two other answers are told apart.
+        for jobs, want in (([], "is broken, so GitHub made no job"), ([{"status": "queued"}], "jobs start here")):
+            gh = StandIn([], overrides={
+                ("GET", f"repos/{REPO}/actions/runs?per_page=10"): (200, {"workflow_runs": [
+                    {"id": 7, "status": "completed", "conclusion": "failure", "path": ".github/workflows/ci.yml"}]}),
+                ("GET", f"repos/{REPO}/actions/runs/7/jobs"): (200, {"jobs": jobs})})
+            rep = M.Report(Out())
+            M.recent_runs(gh, REPO, rep)
+            self.assertIn(want, " ".join(folded(rep.lines)))
+        # The start test's list of runs, not read, with the refusals of a limit and of no answer.
+        for s in (0, 403, 429, 502):
+            with self.subTest(place="the start test's list of runs", answer=s):
+                gh = StandIn([], overrides={
+                    ("POST", f"repos/{REPO}/git/{x}"): (201, {"sha": "s"}) for x in ("blobs", "trees", "commits", "refs")})
+                gh.overrides[("GET", f"repos/{REPO}/actions/runs?branch=BRANCH&per_page=5")] = (s, {"message": "x"})
+                rep = M.Report(Out())
+                M.start_test(gh, linux_host(), REPO, rep, wait_s=5, poll_s=5)
+                said = " ".join(folded(rep.lines))
+                self.assertIn(f"GitHub's list of runs could not be read (HTTP {s})", said)
+                self.assertFalse([w for w in told if w in said], said)
+        # move --verify: the moved jobs of a run whose jobs were not read are never "not in run N".
+        files = {".github/workflows/ci.yml": CI_YML}
+        for s, until, words in answers:
+            with self.subTest(place="move --verify", answer=s):
+                host, gh = move_host(), MoveGH(files)
+                run_move(gh, host)
+                merged = {".github/workflows/ci.yml": next(iter(gh.blobs()))}
+                gh = MoveGH(merged, pr_state="closed", merged_at="2026-11-22T23:00:00Z", runs=[
+                    {"id": 5, "wf": "ci.yml", "status": "completed", "created_at": "2026-11-22T23:10:00Z"}], jobs={})
+                real = gh.api
+                gh.api = lambda m, p, b=None: answered(s) if p.endswith("/actions/runs/5/jobs") else real(m, p, b)
+                gh.limited_until = until
+                code, lines = run_move(gh, host, verify=True)
+                said = " ".join(lines)
+                self.assertEqual(code, M.EXIT_STOP, said)
+                self.assertIn("the jobs of run 5 could not be read", said)
+                self.assertIn(words, said)
+                self.assertFalse([w for w in told if w in said], said)
+                self.assertFalse([x for x in lines if x.startswith("ok moved")], said)
+
+    def test_G1_25_jobs_read_in_part_are_not_the_whole_run(self):
+        # R235: GitHub gives 30 jobs of a run in one answer. A job that is not among those read is never "not in run
+        # N"; more counted than given and none given is never "no jobs". Reading every page is R237's.
+        files = {".github/workflows/ci.yml": CI_YML}
+        others = [{"name": f"other {i}", "status": "completed", "conclusion": "success", "labels": ["ubuntu-latest"],
+                   "runner_name": "GitHub Actions 1"} for i in range(30)]
+        host, gh = move_host(), MoveGH(files)
+        run_move(gh, host)
+        merged = {".github/workflows/ci.yml": next(iter(gh.blobs()))}
+        ours = {"name": "check", "status": "completed", "conclusion": "success", "labels": ["minions"], "runner_name": OURS}
+        for count, jobs, part in ((31, others, "30 of 31"), (None, others, "the first 30"),
+                                  (31, others[:29] + [ours], "30 of 31")):
+            with self.subTest(place="move --verify", count=count, ours=ours in jobs):
+                gh = MoveGH(merged, pr_state="closed", merged_at="2026-11-22T23:00:00Z", runs=[
+                    {"id": 5, "wf": "ci.yml", "status": "completed", "created_at": "2026-11-22T23:10:00Z"}])
+                real = gh.api
+                whole = {"jobs": jobs} if count is None else {"jobs": jobs, "total_count": count}
+                gh.api = lambda m, p, b=None: (200, whole) if p.endswith("/actions/runs/5/jobs") else real(m, p, b)
+                code, lines = run_move(gh, host, verify=True)
+                said = " ".join(lines)
+                self.assertEqual(code, M.EXIT_STOP, said)
+                self.assertIn(f"{part} jobs of run 5 were read", said)
+                self.assertIn(f"https://github.com/{REPO}/actions/runs/5", said)
+                self.assertNotIn("not in run", said)
+                self.assertNotIn("skipped by a condition", said)
+        for count, jobs, want, never in (
+                (31, others, "jobs start here (last finished run 2026-12-01T10:00:00Z, 30 of 31 jobs read)", "30 job(s)"),
+                (1, [], "the jobs of run 7 could not be read (HTTP 200)", "made no job"),
+                (30, others, "30 job(s)", "jobs read"), (0, [], "made no job", "could not be read")):
+            with self.subTest(place="recent runs", count=count):
+                gh = StandIn([], overrides={
+                    ("GET", f"repos/{REPO}/actions/runs?per_page=10"): (200, {"workflow_runs": [
+                        {"id": 7, "status": "completed", "conclusion": "failure", "path": ".github/workflows/ci.yml",
+                         "created_at": "2026-12-01T10:00:00Z"}]}),
+                    ("GET", f"repos/{REPO}/actions/runs/7/jobs"): (200, {"jobs": jobs, "total_count": count})})
+                rep = M.Report(Out())
+                M.recent_runs(gh, REPO, rep)
+                said = " ".join(folded(rep.lines))
+                self.assertIn(want, said)
+                self.assertNotIn(never, said)
+
+    def test_G1_25_status_says_no_job_waits_only_of_what_it_read(self):
+        # R235: the list of waiting runs, or the jobs of one, not read or read in part, is never "no job waiting"; and
+        # the ok line says that runs already under way are not read.
+        limit = M.parse_stamp("2026-12-01T17:30:00Z")
+        ours = [{"id": 1, "name": "check", "status": "queued", "labels": ["minions"], "created_at": "2026-11-22T22:56:00Z"}]
+        none = [{"id": 2, "name": "macos", "status": "queued", "labels": ["macos-latest"]}]
+        runs = f"repos/{REPO}/actions/runs?status=queued&per_page=50"
+        jobs = f"repos/{REPO}/actions/runs/900/jobs?per_page=100"
+
+        def lines_of(path, answer, queued, until=None):
+            host, _ = g5_host()
+            gh = StatusGH(queued=queued)
+            real = gh.api
+            gh.api = lambda m, p, b=None: answer if p == path else real(m, p, b)
+            if until:
+                gh.limited_until = until
+            return [x for x in run_cmd(M.status, REPO, host=host, gh=gh)[1] if f"queue for {REPO}" in x]
+        refusals = ((401, None, "HTTP 401"), (403, None, "admin rights"), (404, None, "HTTP 404"), (429, None, "HTTP 429"),
+                    (500, None, "HTTP 500"), (502, None, "HTTP 502"), (0, None, "HTTP 0"), (403, limit, "until 17:30Z"),
+                    (429, limit, "until 17:30Z"))
+        for path, what in ((runs, "the list of waiting runs could not be read"), (jobs, "the jobs of run 900 could not be read")):
+            for s, until, words in refusals + ((200, None, "HTTP 200"),):
+                with self.subTest(path=what, answer=s, limit=bool(until)):
+                    got = lines_of(path, (s, {"message": "x"}), none, until)
+                    self.assertEqual(len(got), 1, got)
+                    self.assertTrue(got[0].startswith(f"warn queue for {REPO}: not read whole, so whether a job waits for "
+                                                      f"our runner is not known: {what}"), got)
+                    self.assertIn(words, got[0])
+        for path, answer, words in (
+                (runs, {"workflow_runs": [{"id": 900, "name": "CI"}], "total_count": 51}, "1 of 51 waiting runs were read"),
+                (runs, {"workflow_runs": [], "total_count": 2}, "0 of 2 waiting runs were read"),
+                (runs, {"workflow_runs": [{"id": 900, "name": "CI"}] * 50}, "the first 50 waiting runs were read"),
+                (jobs, {"jobs": none, "total_count": 2}, "1 of 2 jobs of run 900 were read"),
+                (jobs, {"jobs": none * 100}, "the first 100 jobs of run 900 were read")):
+            with self.subTest(part=words):
+                got = lines_of(path, (200, answer), none)
+                self.assertEqual(len(got), 1, got)
+                self.assertTrue(got[0].startswith("warn "), got)
+                self.assertIn(words, got[0])
+        got = lines_of(jobs, (200, {"jobs": ours, "total_count": 2}), ours)
+        self.assertEqual(len(got), 2, got)
+        self.assertIn("at least 1 job(s) waiting for our runner", got[0] + got[1])
+        self.assertIn("whether more jobs wait for our runner is not known", got[0] + got[1])
+        said = lines_of(jobs, (200, {"jobs": none, "total_count": 1}), none)
+        self.assertEqual(said, [f"ok queue for {REPO}: no run that has not begun has a job waiting for our runner (runs "
+                                "already under way are not read)"])
+
+    def test_G8_28_an_interrupted_command_names_only_its_own_step(self):
+        # R233: the journal's last line can be the watch's (a pass every five minutes). Seen on a stock VM,
+        # 2026-12-01: an uninstall stopped at its first question said "interrupted by you during: watch ...".
+        def last(host):
+            with open(os.path.join(host.state_dir(), "journal.log"), encoding="utf-8") as f:
+                return f.read().splitlines()[-1]
+
+        def line_of_the_watch(host):  # the watch is a process of its own: its line reaches the file, not this command
+            with open(os.path.join(host.state_dir(), "journal.log"), "a", encoding="utf-8") as f:
+                f.write("2026-12-01T17:00:00Z watch o/r: online, not busy\n")
+
+        def run(steps):
+            host = linux_host()
+            M.journal(host, "left", "by an earlier command")
+            line_of_the_watch(host)
+            out = Out()
+
+            def cut(*_, **__):
+                steps(host)
+                raise KeyboardInterrupt
+            with mock.patch.object(M, "uninstall", side_effect=cut):
+                self.assertEqual(M.main(["uninstall", REPO], host=host, out=out), 130)
+            return out.getvalue(), last(host)
+
+        def none(host):
+            line_of_the_watch(host)
+
+        def one_then_the_watch(host):
+            M.journal(host, "remove-runner", "o/r on GitHub")
+            line_of_the_watch(host)
+        shown, kept = run(none)
+        for words in (shown, kept):
+            self.assertNotIn("watch", words)
+            self.assertNotIn("earlier command", words)
+            self.assertIn("before this command wrote a step of its own", words)
+        self.assertIn("Run the same command again; doctor finishes or undoes a half-done step", shown)
+        shown, kept = run(one_then_the_watch)
+        self.assertIn("interrupted by you during: remove-runner o/r on GitHub", shown)
+        self.assertIn("interrupted by you, during: remove-runner o/r on GitHub", kept)
+        self.assertNotIn("watch", shown + kept)
+        # One computer, two commands one after the other in one process: the first one's step is not the second's.
+        host, out = linux_host(), Out()
+        with mock.patch.object(M, "move", side_effect=lambda *_, **__: M.journal(host, "move-pr", "o/r") or 0):
+            M.main(["move", REPO], host=host, out=Out())
+        with mock.patch.object(M, "uninstall", side_effect=KeyboardInterrupt):
+            M.main(["uninstall", REPO], host=host, out=out)
+        self.assertNotIn("move-pr", out.getvalue())
 
     def test_G8_5_no_system_call_waits_on_a_pager(self):
         host, sha = setup_host()
@@ -8832,7 +9288,8 @@ class G8Words(unittest.TestCase):
                 a = n.args[0]
                 if isinstance(a, (ast.Name, ast.Call)):
                     continue  # public_words, blind_words, the memory floor: checked below
-                steps = {"settle_first", "came_back", "github_next", "unit_next", "kept_home_step", "no_road_words"}
+                steps = {"settle_first", "came_back", "github_next", "unit_next", "kept_home_step", "no_road_words",
+                         "jobs_unread", "pushed_words"}
                 if any(isinstance(x, ast.Call) and isinstance(x.func, ast.Name) and x.func.id in steps
                        for x in ast.walk(a)):
                     continue  # rule 7: the step is built by one of the step helpers, each checked below
@@ -8854,6 +9311,9 @@ class G8Words(unittest.TestCase):
                       M.unit_next("u", ("unread", "w"), "c"), M.unit_next("u", ("running", "active"), "c"),
                       M.zero_job_words(REPO), M.zero_job_words(None), M.public_words(REPO, {"time": "t"}),
                       M.no_road_words("c", None), M.no_road_words("c", "w"),
+                      *(M.jobs_unread(StandIn([]), REPO, 7, s) for s in (0, 200, 403, 404, 429, 502)),
+                      *(M.pushed_words(StandIn([]), host, REPO, s, {"message": "x"}) for s in (0, 401, 403, 404, 422, 429, 502)
+                        for host in (linux_host(), linux_host(runs={("gh", "auth", "status"): (0, SCOPES.replace(", 'workflow'", ""))}))),
                       M.memory_floor_line(REPO, {"MemoryMax": 1, "pct": 60, "mem": 2 * 1024 ** 3, "cores": 1}),
                       M.memory_floor_line(REPO, {"MemoryMax": 1, "pct": 60, "mem": 16 * 1024 ** 3, "cores": 1})):
             self.assertTrue(self.NEXT.search(as_said(built)), built)
@@ -12358,9 +12818,9 @@ class G6Lock(unittest.TestCase):
         for named, others, words, failed in (
                 (0, 0, None, False),
                 (2, 0, "warn while this command held this tool's record, the watch skipped 2 of its passes (the journal names each). N", False),
-                (1, 1, "the watch skipped 1 of its passes (the journal names each), and 1 more in that time whose holder it could not "
+                (1, 1, "the watch skipped 1 of its passes (the journal names each), and 1 more while it ran whose holder it could not "
                        "name. N", False),
-                (2, 1, "the watch skipped 2 of its passes (the journal names each), and 1 more in that time whose holder it could not "
+                (2, 1, "the watch skipped 2 of its passes (the journal names each), and 1 more while it ran whose holder it could not "
                        "name; at 3 in a row", True),
                 (0, 2, "warn while this command ran, the watch skipped 2 of its passes whose holder it could not name. N", False),
                 (0, 3, "warn while this command ran, the watch skipped 3 of its passes whose holder it could not name; at 3 in a row", True)):

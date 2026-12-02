@@ -84,8 +84,7 @@ def version(root: str = ROOT) -> tuple:
 
 # Rows of 0.1.0 that shipped with no proven line and are being read one by one.
 BEING_READ = frozenset((
-    "R129", "R130", "R133", "R136", "R139", "R143", "R144", "R145", "R146", "R147", "R154", "R160", "R168", "R172",
-    "R174", "R175", "R179", "R181", "R182", "R193", "R195", "R197", "R200", "R202", "R204", "R205", "R208", "R210"))
+    "R133", "R143", "R144", "R145", "R172", "R179", "R204"))
 BEING_READ_AT = (0, 1, 1)  # honoured at this version and at no other
 
 
@@ -390,7 +389,7 @@ class Promises(unittest.TestCase):
             stranger = dict(id="X3", promise="p", test="t", ship_in="0.1.0", proven="")
             self.assertEqual([x.split()[0] for x in not_proven_faults(rows + [stranger], (0, 1, 1), ids)], ["X3"])
             proven = [dict(rows[0], proven="seen on a machine")] + rows[1:]
-            filed = [dict(rows[0], filed="Filed by the maintainer's word, 2026-12-01: waits for a real report.")] + rows[1:]
+            filed = [dict(rows[0], filed="By the maintainer's word, 2026-12-01: waits for a real report.")] + rows[1:]
             for name, changed in (("proven", proven), ("filed", filed), ("gone", rows[1:])):
                 self.assertEqual([x.split(":")[0] for x in not_proven_faults(changed, (0, 1, 1), ids)], ["R1"], name)
         with self.subTest("the list only shrinks"):
