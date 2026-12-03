@@ -12204,7 +12204,8 @@ class G6Lock(unittest.TestCase):
                 cpy, cwhy = read_whole(os.path.join(sd, getattr(M, "RECORD_COPY", "minions.copy.json")))
                 self.assertIsNone(why, "the record reads whole")
                 lost = {f"o/r{i}" for i in range(300)} - set(rec.get("looks") or {})
-                self.assertEqual(("o/r" in (rec.get("runners") or {}), len(lost), (rec.get("watch") or {}).get("pass")),
+                # a watch held at every try saves no pass, so no pass key reads as 0
+                self.assertEqual(("o/r" in (rec.get("runners") or {}), len(lost), (rec.get("watch") or {}).get("pass", 0)),
                                  (True, 0, watch["whole"]), "the runner's entry, every look, every watch pass")
                 self.assertEqual((watch["errors"], look["errors"]), ({}, {}), "no error, only held answers")
                 self.assertEqual((cwhy, rec), (None, cpy), "its copy reads whole, the same")
