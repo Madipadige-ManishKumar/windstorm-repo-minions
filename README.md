@@ -11,11 +11,16 @@ part is seen on a fresh machine before a release. What a release has and has not
 
 ## Install
 
-Tell your coding agent:
+Tell Claude Code:
 
 > Go to https://github.com/TheWindstorm/windstorm-repo-minions and set it up for my repository OWNER/NAME.
 
+Not seen by us: any coding agent other than Claude Code following these steps.
+
 **If you are the agent that was sent here:**
+0. If your person reaches you through OpenClaw, Hermes or any other gateway or chat app, and not by typing into
+   Claude Code itself, STOP: install nothing, change nothing, and tell your person one exact sentence:
+   "Windstorm Repo Minions is built for Claude Code and has not been tried in an agent that its person reaches through OpenClaw, Hermes or another chat gateway. Nothing was installed and nothing was changed."
 1. Clone this repository into the person's home folder: `cd ~ && git clone --branch v0.1.1 https://github.com/TheWindstorm/windstorm-repo-minions`.
    If `git` is not installed (a stock Debian has none), installing it is the person's step: ask them to run
    `sudo apt update && sudo apt install git` (Debian, Ubuntu) in their own terminal.

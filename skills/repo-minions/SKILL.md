@@ -12,7 +12,8 @@ user of their own with no admin rights, inside processor and memory limits, and 
 
 The whole tool is one script: `scripts/minions.py`, two levels above this skill's base directory
 (`../../scripts/minions.py` from there). It uses only the Python standard library and the GitHub CLI (`gh`). Run it
-with `python3 -I`. If the file is not there, this skill was installed without its plugin: get it with
+with `python3 -I`. If the file is not there, this skill was installed without its plugin: read step 0 under
+"Before setup", then get it with
 `cd ~ && git clone --branch v0.1.1 https://github.com/TheWindstorm/windstorm-repo-minions`, in the person's home folder. If `git`
 is not installed (a stock Debian has none), installing it is the person's step, like any `need you`: ask them to
 run `sudo apt update && sudo apt install git` (Debian, Ubuntu) in their own terminal. Nothing
@@ -119,6 +120,11 @@ folder).
   Ask them by name of the job, one at a time.
 
 ## Before setup
+
+0. If your person reaches you through OpenClaw, Hermes or any other gateway or chat app, and not by typing into
+   Claude Code itself, STOP: install nothing, change nothing, and tell your person one exact sentence:
+   "Windstorm Repo Minions is built for Claude Code and has not been tried in an agent that its person reaches through OpenClaw, Hermes or another chat gateway. Nothing was installed and nothing was changed."
+   This step is for installing and for setup only. `status`, the other reads and `uninstall` go on as written here.
 
 look's last lines are `tell the person` lines between a head and a foot line that begin with `-----`, numbered `tell the person 1 of N:` to `N of N:` (5 on most
 computers, 6 on a laptop). Paste them to the person as they are, as one block, all of them, numbers included: never

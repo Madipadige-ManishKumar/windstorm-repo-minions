@@ -260,6 +260,39 @@ class Skill(unittest.TestCase):
         for rel in ("README.md", os.path.join("skills", "repo-minions", "SKILL.md")):
             self.assertEqual(hits(fread(os.path.join(ROOT, rel))), [], rel)
 
+    def test_G8_27_the_readme_tells_an_agent_of_another_kind_first(self):
+        # Row R228: step 0 of the README's install section, before any step that installs. Never "does not work": that
+        # was not seen either, so the sentence says only what was not tried.
+        readme = fread(os.path.join(ROOT, "README.md"))
+        steps = section(readme, "Install")
+        zero = steps[steps.index("**If you are the agent that was sent here:**"):]
+        first, one = zero.index("\n0. "), zero.index("\n1. Clone")
+        self.assertLess(first, one, "step 0 stands before the clone")
+        told = flat(zero[first:one])
+        self.assertIn("OpenClaw, Hermes or any other gateway or chat app, and not by typing into Claude Code itself, STOP: "
+                      "install nothing, change nothing, and tell your person one exact sentence", told)
+        self.assertIn("Windstorm Repo Minions is built for Claude Code and has not been tried in an agent that its person "
+                      "reaches through OpenClaw, Hermes or another chat gateway. Nothing was installed and nothing was "
+                      "changed.", told)
+        # The skill's own copy: at the head of its setup part, never at the head of the file, and over install and setup
+        # only, so a person can always have it taken off and read what is there.
+        skill = text()
+        setup = section(skill, "Before setup")
+        self.assertTrue(setup.lstrip().startswith("0. If your person reaches you"), "the setup part begins with step 0")
+        own = flat(setup[:setup.index("\n\n", 2)])
+        step = told[told.index("If your person"):].strip()
+        self.assertIn(step, own, "the same words as the README's")
+        self.assertIn("This step is for installing and for setup only. `status`, the other reads and `uninstall` go on as "
+                      "written here.", own)
+        self.assertEqual(skill.count("OpenClaw"), step.count("OpenClaw"), "nowhere else in the skill")
+        get = flat(skill[:skill.index("\n## ")])
+        self.assertIn("read step 0 under \"Before setup\", then get it with `cd ~ && git clone", get)
+        for part in (told, own):
+            self.assertNotRegex(part, r"(does not|doesn.t|will not|won.t|cannot) work")
+        self.assertIn("\nTell Claude Code:\n", steps)
+        self.assertNotRegex(steps, r"(?m)^(Tell|Ask|Give) .*agent")
+        self.assertIn("Not seen by us: any coding agent other than Claude Code following these steps.", steps)
+
     def test_G8_26_an_installed_copy_holds_the_skill_and_runs_its_script(self):
         # Row R220. Leans on a made folder in the place of Claude Code's plugin cache: this whole tree copied to
         # plugins/cache/(catalog)/(plugin)/(version), as a catalog install of it was seen to lay it. That Claude Code
