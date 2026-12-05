@@ -21,16 +21,16 @@ import argparse
 import base64
 import datetime as dt
 import errno
-import fcntl
+# import fcntl
 import functools
 import getpass
-import grp
+# import grp
 import hashlib
 import html
 import json
 import os
 import platform
-import pwd
+# import pwd
 import re
 import secrets
 import shlex
@@ -43,6 +43,13 @@ import threading
 import time
 import unicodedata
 import urllib.request
+
+if sys.platform != "linux":
+    print(f"Stop Windstorm Repo Minions runs only on Linux, with systemd; This Computer is {sys.platform} Nothing was Changed")
+    sys.exit(2)
+import fcntl
+import grp
+import pwd
 
 VERSION = "0.1.1"
 
